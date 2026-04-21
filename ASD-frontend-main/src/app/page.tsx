@@ -45,7 +45,7 @@ export default function Home() {
                     Start Analysing EEGs
                     <span className="material-symbols-outlined" data-icon="analytics">analytics</span>
 </Link>
-<a href="#about" className="px-8 py-4 rounded-full border border-outline/20 text-on-surface font-semibold text-lg hover:bg-surface-container-high transition-all hover:shadow-[0_0_20px_rgba(91,140,255,0.45)] flex items-center gap-2">
+<a href="#about" className="secondary-action px-8 py-4 rounded-full font-semibold text-lg transition-all hover:shadow-[0_0_20px_rgba(91,140,255,0.45)] flex items-center gap-2">
 <span className="material-symbols-outlined" data-icon="info">info</span>
                     Learn More
                 </a>

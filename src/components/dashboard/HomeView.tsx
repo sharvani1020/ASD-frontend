@@ -1,4 +1,4 @@
-import React from "react";
+﻿import React from "react";
 
 interface HomeViewProps {
   state: string;
@@ -114,7 +114,7 @@ export default function HomeView({
 
           <button 
              onClick={onAnalyze}
-             className="px-6 py-3 w-full sm:w-auto bg-primary text-on-primary-fixed rounded-xl font-headline font-bold hover:bg-primary-dim transition-all duration-300 shadow-[0_4px_15px_rgba(217,70,239,0.3)] hover:shadow-[0_6px_25px_rgba(217,70,239,0.6)] hover:-translate-y-0.5"
+             className="px-6 py-3 w-full sm:w-auto bg-primary text-on-primary-fixed rounded-xl font-headline font-bold hover:bg-primary-dim transition-all duration-300 shadow-[0_4px_15px_rgba(91,140,255,0.3)] hover:shadow-[0_6px_25px_rgba(91,140,255,0.6)] hover:-translate-y-0.5"
           >
             Analyse
           </button>
@@ -140,7 +140,7 @@ export default function HomeView({
              <div>
                <div className="flex justify-between text-xs mb-1.5 font-medium"><span className="text-on-surface">Alpha Rhythm</span><span className="font-mono text-secondary animate-pulse text-opacity-80">45%</span></div>
                <div className="w-full bg-surface-container-highest h-1.5 rounded-full overflow-hidden">
-                 <div className="h-full bg-gradient-to-r from-secondary to-purple-400 relative w-[45%] rounded-r-full"></div>
+                 <div className="h-full bg-gradient-to-r from-secondary to-primary relative w-[45%] rounded-r-full"></div>
                </div>
              </div>
              <div>
@@ -197,7 +197,7 @@ export default function HomeView({
                      {rec.status === 'Processing' ? (
                        <button disabled className="px-4 py-1.5 rounded-lg text-xs font-bold text-outline bg-surface-container cursor-not-allowed">Wait</button>
                      ) : (
-                       <button onClick={onViewResults} className="px-4 py-1.5 rounded-lg text-xs font-bold text-on-primary-fixed bg-primary hover:bg-primary-dim transition-all duration-300 opacity-0 group-hover:opacity-100 focus:opacity-100 shadow-[0_2px_10px_rgba(217,70,239,0.3)] hover:shadow-[0_4px_15px_rgba(217,70,239,0.6)] hover:-translate-y-0.5 border border-primary/20">View</button>
+                       <button onClick={onViewResults} className="px-4 py-1.5 rounded-lg text-xs font-bold text-on-primary-fixed bg-primary hover:bg-primary-dim transition-all duration-300 opacity-0 group-hover:opacity-100 focus:opacity-100 shadow-[0_2px_10px_rgba(91,140,255,0.3)] hover:shadow-[0_4px_15px_rgba(91,140,255,0.6)] hover:-translate-y-0.5 border border-primary/20">View</button>
                      )}
                   </td>
                 </tr>
@@ -212,3 +212,4 @@ export default function HomeView({
     </div>
   );
 }
+

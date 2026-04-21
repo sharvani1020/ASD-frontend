@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, FormEvent, useEffect } from "react";
 import { useTheme } from "next-themes";
@@ -104,7 +104,7 @@ export default function AuthForm({ defaultTab = "signin" }: { defaultTab?: "sign
             >
               Sign In
               {activeTab === "signin" && (
-                <div className="absolute bottom-0 left-0 w-full h-[3px] bg-primary rounded-t-full shadow-[0_0_10px_rgba(217,70,239,0.6)]"></div>
+                <div className="absolute bottom-0 left-0 w-full h-[3px] bg-primary rounded-t-full shadow-[0_0_10px_rgba(91,140,255,0.6)]"></div>
               )}
             </button>
             <button
@@ -113,7 +113,7 @@ export default function AuthForm({ defaultTab = "signin" }: { defaultTab?: "sign
             >
               Register
               {activeTab === "register" && (
-                <div className="absolute bottom-0 left-0 w-full h-[3px] bg-primary rounded-t-full shadow-[0_0_10px_rgba(217,70,239,0.6)]"></div>
+                <div className="absolute bottom-0 left-0 w-full h-[3px] bg-primary rounded-t-full shadow-[0_0_10px_rgba(91,140,255,0.6)]"></div>
               )}
             </button>
           </div>
@@ -197,7 +197,7 @@ export default function AuthForm({ defaultTab = "signin" }: { defaultTab?: "sign
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-surface-container-highest border-none rounded-2xl py-4 px-6 text-on-surface placeholder:text-outline focus:ring-1 focus:ring-primary/40 transition-all outline-none pr-12"
-                  placeholder="••••••••••••"
+                  placeholder="************"
                 />
                 <button
                   type="button"
@@ -229,7 +229,7 @@ export default function AuthForm({ defaultTab = "signin" }: { defaultTab?: "sign
             <button
               disabled={isLoading}
               type="submit"
-              className="w-full synaptic-pulse text-on-primary-fixed py-4 px-6 rounded-full font-headline font-bold text-lg flex items-center justify-center gap-3 shadow-[0_4px_20px_rgba(217,70,239,0.15)] hover:scale-[1.02] transition-transform active:scale-95 disabled:opacity-70 disabled:hover:scale-100"
+              className="w-full synaptic-pulse text-on-primary-fixed py-4 px-6 rounded-full font-headline font-bold text-lg flex items-center justify-center gap-3 shadow-[0_4px_20px_rgba(91,140,255,0.15)] hover:scale-[1.02] transition-transform active:scale-95 disabled:opacity-70 disabled:hover:scale-100"
             >
               {isLoading ? (
                 <>
@@ -281,7 +281,7 @@ export default function AuthForm({ defaultTab = "signin" }: { defaultTab?: "sign
               "The AI's precision has completely transformed our workflow."
             </p>
             <p className="font-headline font-semibold text-primary text-sm uppercase tracking-wider">
-              — Dr. Sarah Chen, Neurologist
+              - Dr. Sarah Chen, Neurologist
             </p>
           </div>
         </div>
@@ -302,3 +302,4 @@ export default function AuthForm({ defaultTab = "signin" }: { defaultTab?: "sign
     </div>
   );
 }
+

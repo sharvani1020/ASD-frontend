@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
@@ -270,8 +270,8 @@ export default function DashboardClient() {
           if (i === 24 || i === 25) return 0.75 + Math.random() * 0.15; // ~71% mark
           return Math.random() * 0.2; // noise
         }),
-        borderColor: "#d946ef", // primary
-        backgroundColor: "rgba(217, 70, 239, 0.1)",
+        borderColor: "#5b8cff", // primary
+        backgroundColor: "rgba(91, 140, 255, 0.1)",
         borderWidth: 2,
         fill: true,
         tension: 0.4,
@@ -303,7 +303,7 @@ export default function DashboardClient() {
       tooltip: {
         backgroundColor: "#0d1323",
         titleColor: "#e1e4fa",
-        bodyColor: "#d946ef",
+        bodyColor: "#5b8cff",
         borderColor: "#434759",
         borderWidth: 1,
       },
@@ -315,7 +315,7 @@ export default function DashboardClient() {
   return (
     <div className="flex bg-surface text-on-surface min-h-screen font-body selection:bg-primary-container selection:text-on-primary-container">
       {/* SIDEBAR */}
-      <aside className="fixed left-0 top-0 h-full w-[260px] flex flex-col bg-surface border-r-0 shadow-[4px_0_20px_rgba(217,70,239,0.04)] z-50 bg-gradient-to-b from-surface-container-low to-surface font-headline tracking-tight">
+      <aside className="fixed left-0 top-0 h-full w-[260px] flex flex-col bg-surface border-r-0 shadow-[4px_0_20px_rgba(91,140,255,0.04)] z-50 bg-gradient-to-b from-surface-container-low to-surface font-headline tracking-tight">
         <div className="p-8 flex flex-col gap-1 cursor-pointer">
           <div className="flex items-center gap-2">
             <svg className="w-8 h-8 text-primary animate-[bounce-eeg_2s_infinite_ease-in-out]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -353,7 +353,7 @@ export default function DashboardClient() {
         </nav>
 
         <div className="p-6 border-t border-outline-variant/30 mb-8">
-          <button onClick={handleNewAnalysis} className="w-full py-3 bg-primary text-on-primary-fixed font-semibold text-sm rounded-xl hover:bg-primary-dim transition-all duration-300 shadow-[0_4px_15px_rgba(217,70,239,0.4)] hover:shadow-[0_4px_25px_rgba(217,70,239,0.6)] hover:-translate-y-0.5">
+          <button onClick={handleNewAnalysis} className="w-full py-3 bg-primary text-on-primary-fixed font-semibold text-sm rounded-xl hover:bg-primary-dim transition-all duration-300 shadow-[0_4px_15px_rgba(91,140,255,0.4)] hover:shadow-[0_4px_25px_rgba(91,140,255,0.6)] hover:-translate-y-0.5">
             + New Analysis
           </button>
         </div>
@@ -362,7 +362,7 @@ export default function DashboardClient() {
       {/* NAVBAR */}
       <nav className="fixed top-0 right-0 left-[260px] h-20 bg-surface/80 backdrop-blur-3xl border-b border-outline-variant/15 flex items-center justify-end px-10 z-40 font-body font-medium transition-all">
         <div className="flex items-center gap-6">
-          <button className="relative flex items-center justify-center p-2.5 rounded-full border border-outline/20 text-on-surface hover:bg-surface-bright transition-all hover:shadow-[0_0_20px_rgba(217,70,239,0.6)] group">
+          <button className="relative flex items-center justify-center p-2.5 rounded-full border border-outline/20 text-on-surface hover:bg-surface-bright transition-all hover:shadow-[0_0_20px_rgba(91,140,255,0.6)] group">
             <span className="material-symbols-outlined text-on-surface-variant group-hover:text-primary transition-colors">notifications</span>
             <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-amber-500"></span>
           </button>
@@ -376,7 +376,7 @@ export default function DashboardClient() {
               </p>
               <p className="text-[10px] text-on-surface-variant uppercase tracking-widest mt-0.5">Neurologist</p>
             </div>
-            <div className="w-10 h-10 rounded-full border-2 border-primary/40 hover:border-primary shadow-[0_0_10px_rgba(217,70,239,0.2)] hover:shadow-[0_0_15px_rgba(217,70,239,0.5)] transition-all bg-surface-container-high flex items-center justify-center text-primary font-bold uppercase">
+            <div className="w-10 h-10 rounded-full border-2 border-primary/40 hover:border-primary shadow-[0_0_10px_rgba(91,140,255,0.2)] hover:shadow-[0_0_15px_rgba(91,140,255,0.5)] transition-all bg-surface-container-high flex items-center justify-center text-primary font-bold uppercase">
               {doctorFirstName ? doctorFirstName[0] : "D"}{doctorLastName ? doctorLastName[0] : "R"}
             </div>
 
@@ -403,7 +403,7 @@ export default function DashboardClient() {
         className="flex-1 ml-[260px] mt-20 px-10 pt-4 pb-10 overflow-y-auto w-full relative"
       >
         {/* Background glow effects */}
-        <div className="absolute -top-40 -left-40 w-96 h-96 rounded-full blur-[100px] opacity-30 pointer-events-none bg-[radial-gradient(circle_at_50%_50%,rgba(217,70,239,0.15)_0%,rgba(9,14,28,0)_70%)]"></div>
+        <div className="absolute -top-40 -left-40 w-96 h-96 rounded-full blur-[100px] opacity-30 pointer-events-none bg-[radial-gradient(circle_at_50%_50%,rgba(91,140,255,0.15)_0%,rgba(9,14,28,0)_70%)]"></div>
 
         {/* --- EVENT MODAL --- */}
       {selectedEventPopup && (
@@ -535,7 +535,7 @@ export default function DashboardClient() {
                   <button 
                     onClick={executeSendReport}
                     disabled={!contactInput.trim() || isSending}
-                    className="w-full py-3 bg-primary text-on-primary-fixed font-bold rounded-xl hover:bg-primary-dim transition-all shadow-[0_4px_15px_rgba(217,70,239,0.3)] disabled:opacity-50 flex items-center justify-center gap-2"
+                    className="w-full py-3 bg-primary text-on-primary-fixed font-bold rounded-xl hover:bg-primary-dim transition-all shadow-[0_4px_15px_rgba(91,140,255,0.3)] disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                      {isSending ? (
                         <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
@@ -601,7 +601,7 @@ export default function DashboardClient() {
                    window.localStorage.setItem("neurolens_patients", JSON.stringify(updatedPatients));
                    setShowAddPatientModal(false);
                    setNewPatient({ firstName: "", lastName: "", gender: "Male", age: "", symptoms: "" });
-                 }} className="px-5 py-2.5 bg-primary text-on-primary-fixed rounded-xl font-bold shadow-[0_0_15px_rgba(217,70,239,0.4)] hover:shadow-[0_0_25px_rgba(217,70,239,0.6)] transition-all uppercase tracking-wide text-sm flex items-center gap-2">
+                 }} className="px-5 py-2.5 bg-primary text-on-primary-fixed rounded-xl font-bold shadow-[0_0_15px_rgba(91,140,255,0.4)] hover:shadow-[0_0_25px_rgba(91,140,255,0.6)] transition-all uppercase tracking-wide text-sm flex items-center gap-2">
                    <span className="material-symbols-outlined text-[18px]">save</span> Save Patient
                  </button>
                </div>
@@ -614,7 +614,7 @@ export default function DashboardClient() {
             {/* Top Greeting Row */}
             <section className="mb-8 relative">
               <h2 className="font-headline text-4xl text-on-surface font-bold tracking-tight mb-2">
-                {greeting}, Dr. {doctorFirstName ? `${doctorFirstName} ${doctorLastName}` : "Rivera"} 👋
+                {greeting}, Dr. {doctorFirstName ? `${doctorFirstName} ${doctorLastName}` : "Rivera"}
               </h2>
               <p className="text-on-surface-variant max-w-2xl leading-relaxed">
                 System-wide neural monitoring and EEG analysis. Ready for new patient data.
@@ -626,7 +626,7 @@ export default function DashboardClient() {
               
               {!(isAnalysed || isAnalyzing) && (
                 <div className="flex flex-col items-center justify-center text-center space-y-2 mb-2 animate-in fade-in slide-in-from-bottom-2">
-                  <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-2 shadow-[0_0_20px_rgba(217,70,239,0.15)] ring-1 ring-primary/30">
+                  <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-2 shadow-[0_0_20px_rgba(91,140,255,0.15)] ring-1 ring-primary/30">
                     <span className="material-symbols-outlined text-4xl text-primary">analytics</span>
                   </div>
                   <h3 className="text-2xl font-headline font-bold text-on-surface">Initiate New Analysis</h3>
@@ -650,7 +650,7 @@ export default function DashboardClient() {
                       <select 
                         className="w-full h-[56px] bg-surface-container-highest border border-outline-variant/30 rounded-xl px-4 text-sm text-on-surface outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30 appearance-none bg-no-repeat bg-[position:right_1.25rem_center]"
                         style={{
-                          backgroundImage: `url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%24%2024%22%20fill%3D%22none%22%20stroke%3D%22%23d946ef%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E")`,
+                          backgroundImage: `url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%24%2024%22%20fill%3D%22none%22%20stroke%3D%22%234a5d73%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E")`,
                           backgroundSize: '20px 20px'
                         }}
                         value={selectedPatient}
@@ -693,7 +693,7 @@ export default function DashboardClient() {
                       ) : (
                          <>
                            <div className="w-16 h-16 rounded-full border-[3px] border-dashed border-outline-variant/50 bg-surface-container-highest flex items-center justify-center mb-4">
-                             <div className="w-10 h-10 bg-primary/20 rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(217,70,239,0.2)]">
+                             <div className="w-10 h-10 bg-primary/20 rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(91,140,255,0.2)]">
                                <span className="material-symbols-outlined text-primary text-[24px] mt-0.5">cloud_upload</span>
                              </div>
                            </div>
@@ -717,7 +717,7 @@ export default function DashboardClient() {
                             if (!selectedFile) setSelectedFile(new File([], "eeg_recording.edf")); // Mock file auto-fill
                             setTimeout(startAnalysis, 50);
                          }}
-                         className="w-full bg-primary text-on-primary-fixed font-bold text-[14px] tracking-wide py-3.5 rounded-xl flex items-center justify-center gap-2 shadow-[0_4px_15px_rgba(217,70,239,0.3)] hover:shadow-[0_6px_25px_rgba(217,70,239,0.5)] transition-all hover:bg-primary-dim uppercase hover:-translate-y-0.5"
+                         className="w-full bg-primary text-on-primary-fixed font-bold text-[14px] tracking-wide py-3.5 rounded-xl flex items-center justify-center gap-2 shadow-[0_4px_15px_rgba(91,140,255,0.3)] hover:shadow-[0_6px_25px_rgba(91,140,255,0.5)] transition-all hover:bg-primary-dim uppercase hover:-translate-y-0.5"
                        >
                           <span className="material-symbols-outlined text-[20px]">bolt</span> ANALYSE DATA
                        </button>
@@ -771,7 +771,7 @@ export default function DashboardClient() {
                           if (!selectedFile) setSelectedFile(new File([], "eeg_recording.edf")); // Mock file auto-fill
                           setTimeout(startAnalysis, 50);
                        }}
-                       className="h-full bg-primary text-on-primary-fixed font-headline font-bold transition-all duration-300 shadow-[0_4px_15px_rgba(217,70,239,0.3)] hover:shadow-[0_6px_25px_rgba(217,70,239,0.6)] hover:-translate-y-0.5 hover:bg-primary-dim flex justify-center items-center gap-2 px-8 rounded-xl"
+                       className="h-full bg-primary text-on-primary-fixed font-headline font-bold transition-all duration-300 shadow-[0_4px_15px_rgba(91,140,255,0.3)] hover:shadow-[0_6px_25px_rgba(91,140,255,0.6)] hover:-translate-y-0.5 hover:bg-primary-dim flex justify-center items-center gap-2 px-8 rounded-xl"
                     >
                        <span className="material-symbols-outlined text-[20px]">science</span> 
                        Analyse
@@ -808,11 +808,11 @@ export default function DashboardClient() {
                 {/* Recording Info Row */}
                 <div className="flex flex-wrap items-center gap-4 font-mono text-sm text-on-surface-variant bg-surface-container border border-outline-variant/30 px-6 py-4 rounded-xl mb-4">
                   <span className="text-on-surface font-semibold">Patient: {patients.find(p => p.id === selectedPatient) ? `${patients.find(p => p.id === selectedPatient)?.firstName} ${patients.find(p => p.id === selectedPatient)?.lastName}` : (selectedPatient || "Unknown")}</span>
-                  <span className="opacity-40">•</span>
+                  <span className="opacity-40">|</span>
                   <span>Duration: 4.5 hours</span>
-                  <span className="opacity-40">•</span>
+                  <span className="opacity-40">|</span>
                   <span>Date: 14 Oct 2026</span>
-                  <span className="opacity-40">•</span>
+                  <span className="opacity-40">|</span>
                   <span className="bg-amber-500/10 text-amber-500 border border-amber-500/40 px-2 py-0.5 rounded uppercase text-[10px] font-bold tracking-widest">Seizure Found</span>
                   <span className="bg-emerald-500/10 text-emerald-500 border border-emerald-500/40 px-2 py-0.5 rounded uppercase text-[10px] font-bold tracking-widest">92.3% Confidence</span>
                 </div>
@@ -827,7 +827,7 @@ export default function DashboardClient() {
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <button onClick={handleDownloadPDF} className="px-5 py-2.5 bg-primary text-on-primary-fixed font-bold text-sm rounded-lg hover:bg-primary-dim transition-all duration-300 shadow-[0_4px_15px_rgba(217,70,239,0.3)] hover:shadow-[0_6px_25px_rgba(217,70,239,0.6)] hover:-translate-y-0.5 flex items-center gap-2">
+                    <button onClick={handleDownloadPDF} className="px-5 py-2.5 bg-primary text-on-primary-fixed font-bold text-sm rounded-lg hover:bg-primary-dim transition-all duration-300 shadow-[0_4px_15px_rgba(91,140,255,0.3)] hover:shadow-[0_6px_25px_rgba(91,140,255,0.6)] hover:-translate-y-0.5 flex items-center gap-2">
                       <span className="material-symbols-outlined text-[18px]">download</span> Download Report
                     </button>
                     <button onClick={handleUploadReport} className="px-5 py-2.5 bg-emerald-600 text-white font-bold text-sm rounded-lg hover:bg-emerald-500 transition-all duration-300 shadow-[0_4px_15px_rgba(16,185,129,0.3)] hover:shadow-[0_6px_25px_rgba(16,185,129,0.6)] hover:-translate-y-0.5 flex items-center gap-2 border border-emerald-500">
@@ -851,7 +851,7 @@ export default function DashboardClient() {
                       
                       <div className="mt-4 flex flex-col gap-1 w-full">
                         <div className="text-[32px] font-bold text-cyan-600 dark:text-cyan-400 font-mono tracking-tight leading-none">4.5 hrs</div>
-                        <div className="text-[12px] text-on-surface-variant/80 mt-1">256 Hz · 23 channels</div>
+                        <div className="text-[12px] text-on-surface-variant/80 mt-1">256 Hz | 23 channels</div>
                       </div>
                     </div>
 
@@ -899,7 +899,7 @@ export default function DashboardClient() {
                       
                       <div className="mt-4 flex flex-col gap-1 w-full">
                         <div className="text-[32px] font-bold text-blue-600 dark:text-blue-500 font-mono tracking-tight leading-none">8,100</div>
-                        <div className="text-[12px] text-on-surface-variant/80 mt-1">4s windows · 50% overlap</div>
+                        <div className="text-[12px] text-on-surface-variant/80 mt-1">4s windows | 50% overlap</div>
                       </div>
                     </div>
                   </div>
@@ -953,7 +953,7 @@ export default function DashboardClient() {
                      </div>
 
                      <div className="w-full bg-surface-container h-1 rounded flex mb-6"><div className="w-[92.3%] bg-emerald-500 rounded shadow-[0_0_10px_rgba(16,185,129,0.5)]"></div></div>
-                     <button onClick={() => setSelectedEventPopup(1)} className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(217,70,239,0.2)] hover:border-primary/50">View Details</button>
+                     <button onClick={() => setSelectedEventPopup(1)} className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(91,140,255,0.2)] hover:border-primary/50">View Details</button>
                   </div>
 
                   <div className="bg-surface-container-low border border-outline-variant/20 border-l-[4px] border-l-amber-500 rounded-xl p-5 shadow-lg relative">
@@ -969,8 +969,8 @@ export default function DashboardClient() {
                         <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Channels</div><div className="text-on-surface text-xs bg-surface-container px-2 py-1 rounded inline-block">C3-P3, T5-O1</div></div>
                      </div>
 
-                     <div className="w-full bg-surface-container h-1 rounded flex mb-6"><div className="w-[78.6%] bg-primary rounded shadow-[0_0_10px_rgba(217,70,239,0.5)]"></div></div>
-                     <button onClick={() => setSelectedEventPopup(2)} className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(217,70,239,0.2)] hover:border-primary/50">View Details</button>
+                     <div className="w-full bg-surface-container h-1 rounded flex mb-6"><div className="w-[78.6%] bg-primary rounded shadow-[0_0_10px_rgba(91,140,255,0.5)]"></div></div>
+                     <button onClick={() => setSelectedEventPopup(2)} className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(91,140,255,0.2)] hover:border-primary/50">View Details</button>
                   </div>
                 </div>
 
@@ -1020,10 +1020,10 @@ export default function DashboardClient() {
                           {/* Dots */}
                           <circle cx="20" cy="50" r="3.5" fill="#f59e0b" className="animate-pulse" /> {/* T3 - High */}
                           <circle cx="28" cy="70" r="3.5" fill="#f59e0b" className="animate-pulse" /> {/* T5 - High */}
-                          <circle cx="28" cy="30" r="3.5" fill="#d946ef" /> {/* F7 - Medium */}
-                          <circle cx="35" cy="50" r="3" fill="#d946ef" /> {/* C3 - Medium */}
-                          <circle cx="35" cy="70" r="3" fill="#d946ef" /> {/* P3 - Medium */}
-                          <circle cx="35" cy="30" r="3" fill="#d946ef" /> {/* F3 - Medium */}
+                          <circle cx="28" cy="30" r="3.5" fill="#5b8cff" /> {/* F7 - Medium */}
+                          <circle cx="35" cy="50" r="3" fill="#5b8cff" /> {/* C3 - Medium */}
+                          <circle cx="35" cy="70" r="3" fill="#5b8cff" /> {/* P3 - Medium */}
+                          <circle cx="35" cy="30" r="3" fill="#5b8cff" /> {/* F3 - Medium */}
                           
                           <circle cx="50" cy="20" r="2.5" fill="#1e253b" /> {/* Fz - Low */}
                           <circle cx="50" cy="40" r="2.5" fill="#1e253b" /> {/* Cz - Low */}
@@ -1214,7 +1214,7 @@ export default function DashboardClient() {
                     <div>
                       <h3 className="font-headline font-bold text-2xl text-on-surface">{patientName} ({analyticsSelectedPatientName})</h3>
                       <p className="text-xs text-on-surface-variant font-mono mt-1">
-                        {matchedPatient ? `${matchedPatient.gender} • ${matchedPatient.age}yrs • Symptoms: ${matchedPatient.symptoms || 'N/A'}` : "Status: Routine Monitoring"}
+                        {matchedPatient ? `${matchedPatient.gender} | ${matchedPatient.age}yrs | Symptoms: ${matchedPatient.symptoms || 'N/A'}` : "Status: Routine Monitoring"}
                       </p>
                     </div>
                   </div>
@@ -1260,7 +1260,7 @@ export default function DashboardClient() {
                               </div>
                               <div>
                                 <h4 className="font-headline font-bold text-on-surface text-base">{rec.file}</h4>
-                                <p className="text-xs text-on-surface-variant mt-0.5 font-mono">Date Analysed: {rec.date} • Duration: {rec.duration}</p>
+                                <p className="text-xs text-on-surface-variant mt-0.5 font-mono">Date Analysed: {rec.date} | Duration: {rec.duration}</p>
                               </div>
                             </div>
                             <span className="bg-amber-500/10 text-amber-500 border border-amber-500/40 px-3 py-1 rounded-lg uppercase text-[10px] font-bold tracking-widest flex items-center gap-1.5">
@@ -1321,7 +1321,7 @@ function ThemeToggle() {
   return (
     <button 
       onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-      className="flex items-center justify-center p-2.5 rounded-full border border-outline/20 text-on-surface hover:bg-surface-bright transition-all hover:shadow-[0_0_20px_rgba(217,70,239,0.6)]"
+      className="flex items-center justify-center p-2.5 rounded-full border border-outline/20 text-on-surface hover:bg-surface-bright transition-all hover:shadow-[0_0_20px_rgba(91,140,255,0.6)]"
     >
       <span suppressHydrationWarning className="material-symbols-outlined">
         {theme === 'light' ? 'light_mode' : 'dark_mode'}
@@ -1335,7 +1335,7 @@ function NavItem({ id, label, icon, active, onClick }: { id: string, label: stri
     return (
       <button 
         onClick={onClick}
-        className="w-full flex items-center gap-3 px-4 py-3.5 bg-primary/10 text-primary rounded-xl border-r-4 border-primary transition-all duration-300 shadow-[inset_4px_0_20px_rgba(217,70,239,0.05)] hover:shadow-[0_0_20px_rgba(217,70,239,0.8)]"
+        className="w-full flex items-center gap-3 px-4 py-3.5 bg-primary/10 text-primary rounded-xl border-r-4 border-primary transition-all duration-300 shadow-[inset_4px_0_20px_rgba(91,140,255,0.05)] hover:shadow-[0_0_20px_rgba(91,140,255,0.8)]"
       >
         <span className="material-symbols-outlined">{icon}</span>
         <span className="text-sm font-medium">{label}</span>
@@ -1346,12 +1346,13 @@ function NavItem({ id, label, icon, active, onClick }: { id: string, label: stri
   return (
     <button 
       onClick={onClick}
-      className="w-full flex items-center gap-3 px-4 py-3.5 text-on-surface-variant transition-all duration-300 hover:bg-surface-container-high rounded-xl group hover:shadow-[0_0_20px_rgba(217,70,239,0.8)]"
+      className="w-full flex items-center gap-3 px-4 py-3.5 text-on-surface-variant transition-all duration-300 hover:bg-surface-container-high rounded-xl group hover:shadow-[0_0_20px_rgba(91,140,255,0.8)]"
     >
       <span className="material-symbols-outlined transition-transform group-hover:scale-110">{icon}</span>
       <span className="text-sm font-medium">{label}</span>
-      <div className="absolute left-0 w-1 h-0 bg-primary rounded-r-full opacity-0 group-hover:opacity-100 group-hover:h-8 transition-all duration-300 pointer-events-none group-hover:shadow-[0_0_10px_rgba(217,70,239,0.8)]"></div>
+      <div className="absolute left-0 w-1 h-0 bg-primary rounded-r-full opacity-0 group-hover:opacity-100 group-hover:h-8 transition-all duration-300 pointer-events-none group-hover:shadow-[0_0_10px_rgba(91,140,255,0.8)]"></div>
     </button>
   );
 }
+
 

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+﻿import React, { useState } from "react";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -105,8 +105,8 @@ export default function ResultsView({ state }: ResultsViewProps) {
           if (i === 24 || i === 25) return 0.75 + Math.random() * 0.15; // ~71% mark
           return Math.random() * 0.2; // noise
         }),
-        borderColor: "#d946ef", // primary
-        backgroundColor: "rgba(217, 70, 239, 0.1)",
+        borderColor: "#5b8cff", // primary
+        backgroundColor: "rgba(91, 140, 255, 0.1)",
         borderWidth: 2,
         fill: true,
         tension: 0.4,
@@ -138,7 +138,7 @@ export default function ResultsView({ state }: ResultsViewProps) {
       tooltip: {
         backgroundColor: "#0d1323",
         titleColor: "#e1e4fa",
-        bodyColor: "#d946ef",
+        bodyColor: "#5b8cff",
         borderColor: "#434759",
         borderWidth: 1,
       },
@@ -157,7 +157,7 @@ export default function ResultsView({ state }: ResultsViewProps) {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <button onClick={handleDownloadPDF} className="px-5 py-2.5 bg-primary text-on-primary-fixed font-bold text-sm rounded-lg hover:bg-primary-dim transition-all duration-300 shadow-[0_4px_15px_rgba(217,70,239,0.3)] hover:shadow-[0_6px_25px_rgba(217,70,239,0.6)] hover:-translate-y-0.5 flex items-center gap-2">
+          <button onClick={handleDownloadPDF} className="px-5 py-2.5 bg-primary text-on-primary-fixed font-bold text-sm rounded-lg hover:bg-primary-dim transition-all duration-300 shadow-[0_4px_15px_rgba(91,140,255,0.3)] hover:shadow-[0_6px_25px_rgba(91,140,255,0.6)] hover:-translate-y-0.5 flex items-center gap-2">
             <span className="material-symbols-outlined text-[18px]">download</span> Download Report
           </button>
           <button onClick={handleUploadReport} className="px-5 py-2.5 bg-emerald-600 text-white font-bold text-sm rounded-lg hover:bg-emerald-500 transition-all duration-300 shadow-[0_4px_15px_rgba(16,185,129,0.3)] hover:shadow-[0_6px_25px_rgba(16,185,129,0.6)] hover:-translate-y-0.5 flex items-center gap-2 border border-emerald-500">
@@ -169,11 +169,11 @@ export default function ResultsView({ state }: ResultsViewProps) {
       {/* Recording Info Row */}
       <div className="flex flex-wrap items-center gap-4 font-mono text-sm text-on-surface-variant bg-surface-container border border-outline-variant/30 px-6 py-4 rounded-xl">
         <span className="text-on-surface font-semibold">Patient: Marcus Holloway</span>
-        <span className="opacity-40">•</span>
+        <span className="opacity-40">|</span>
         <span>Duration: 4.5 hours</span>
-        <span className="opacity-40">•</span>
+        <span className="opacity-40">|</span>
         <span>Date: 14 Oct 2026</span>
-        <span className="opacity-40">•</span>
+        <span className="opacity-40">|</span>
         <span className="bg-amber-500/10 text-amber-500 border border-amber-500/40 px-2 py-0.5 rounded uppercase text-[10px] font-bold tracking-widest">Seizure Found</span>
         <span className="bg-emerald-500/10 text-emerald-500 border border-emerald-500/40 px-2 py-0.5 rounded uppercase text-[10px] font-bold tracking-widest">92.3% Confidence</span>
       </div>
@@ -228,7 +228,7 @@ export default function ResultsView({ state }: ResultsViewProps) {
            </div>
 
            <div className="w-full bg-surface-container h-1 rounded flex mb-6"><div className="w-[92.3%] bg-emerald-500 rounded shadow-[0_0_10px_rgba(16,185,129,0.5)]"></div></div>
-           <button className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(217,70,239,0.2)] hover:border-primary/50">View Details</button>
+           <button className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(91,140,255,0.2)] hover:border-primary/50">View Details</button>
         </div>
 
         <div className="bg-surface-container-low border border-outline-variant/20 border-l-[4px] border-l-amber-500 rounded-xl p-5 shadow-lg relative">
@@ -244,8 +244,8 @@ export default function ResultsView({ state }: ResultsViewProps) {
               <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Channels</div><div className="text-on-surface text-xs bg-surface-container px-2 py-1 rounded inline-block">C3-P3, T5-O1</div></div>
            </div>
 
-           <div className="w-full bg-surface-container h-1 rounded flex mb-6"><div className="w-[78.6%] bg-primary rounded shadow-[0_0_10px_rgba(217,70,239,0.5)]"></div></div>
-           <button className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(217,70,239,0.2)] hover:border-primary/50">View Details</button>
+           <div className="w-full bg-surface-container h-1 rounded flex mb-6"><div className="w-[78.6%] bg-primary rounded shadow-[0_0_10px_rgba(91,140,255,0.5)]"></div></div>
+           <button className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(91,140,255,0.2)] hover:border-primary/50">View Details</button>
         </div>
       </div>
 
@@ -295,10 +295,10 @@ export default function ResultsView({ state }: ResultsViewProps) {
                 {/* Dots */}
                 <circle cx="20" cy="50" r="3.5" fill="#f59e0b" className="animate-pulse" /> {/* T3 - High */}
                 <circle cx="28" cy="70" r="3.5" fill="#f59e0b" className="animate-pulse" /> {/* T5 - High */}
-                <circle cx="28" cy="30" r="3.5" fill="#d946ef" /> {/* F7 - Medium */}
-                <circle cx="35" cy="50" r="3" fill="#d946ef" /> {/* C3 - Medium */}
-                <circle cx="35" cy="70" r="3" fill="#d946ef" /> {/* P3 - Medium */}
-                <circle cx="35" cy="30" r="3" fill="#d946ef" /> {/* F3 - Medium */}
+                <circle cx="28" cy="30" r="3.5" fill="#5b8cff" /> {/* F7 - Medium */}
+                <circle cx="35" cy="50" r="3" fill="#5b8cff" /> {/* C3 - Medium */}
+                <circle cx="35" cy="70" r="3" fill="#5b8cff" /> {/* P3 - Medium */}
+                <circle cx="35" cy="30" r="3" fill="#5b8cff" /> {/* F3 - Medium */}
                 
                 <circle cx="50" cy="20" r="2.5" fill="#1e253b" /> {/* Fz - Low */}
                 <circle cx="50" cy="40" r="2.5" fill="#1e253b" /> {/* Cz - Low */}
@@ -406,7 +406,7 @@ export default function ResultsView({ state }: ResultsViewProps) {
             <button 
                onClick={handleAddNote}
                disabled={!noteContent.trim()}
-               className="px-6 py-3 bg-primary text-on-primary-fixed font-bold rounded-lg hover:bg-primary-dim transition-all shadow-[0_4px_15px_rgba(217,70,239,0.3)] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:shadow-none disabled:hover:-translate-y-0 flex items-center gap-2"
+               className="px-6 py-3 bg-primary text-on-primary-fixed font-bold rounded-lg hover:bg-primary-dim transition-all shadow-[0_4px_15px_rgba(91,140,255,0.3)] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:shadow-none disabled:hover:-translate-y-0 flex items-center gap-2"
             >
                <span className="material-symbols-outlined text-[20px]">add_notes</span> Save Note
             </button>
@@ -416,3 +416,4 @@ export default function ResultsView({ state }: ResultsViewProps) {
     </div>
   );
 }
+
