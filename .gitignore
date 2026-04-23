@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node (frontend)
+node_modules/
+
+# Model files (optional but recommended)
+*.onnx
+*.pth
+*.data
+
+# OS
+.DS_Store

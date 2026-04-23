@@ -39,13 +39,14 @@ CORS(app)
 
 DEVICE     = 'cuda' if torch.cuda.is_available() else 'cpu'
 MODEL_PATH = 'cnn_transformer_v2_best.pth'
-ONNX_MODEL_PATH = 'cnn_transformer_v2_best.onnx'
+ONNX_MODEL_PATH = 'cnn_transformer_v2_best_static.onnx'
 THRESHOLD  = 0.45
 BACKEND_INSTANCE_ID = str(uuid.uuid4())
 APP_DEBUG_TOKEN = 'v2026-04-19b'
 MODEL_LOCK = threading.Lock()
 ENABLE_HEATMAP = True
 ENABLE_ONNX_RUNTIME = True
+ONNX_INFER_BATCH_SIZE = 1
 EVENT_MERGE_GAP_SEC = 6.0
 MIN_EVENT_DURATION_SEC = 10.0
 VERBOSE_INFERENCE_PROGRESS = False
@@ -104,10 +105,6 @@ def _export_model_to_onnx_if_needed(
             do_constant_folding=True,
             input_names=['input'],
             output_names=['logits'],
-            dynamic_axes={
-                'input': {0: 'batch_size'},
-                'logits': {0: 'batch_size'},
-            },
         )
     print(f"✅ ONNX export complete: {onnx_path}")
 
@@ -268,20 +265,21 @@ def run_inference(windows, batch_size=256, on_progress=None):
     if onnx_session is not None:
         X_np = np.expand_dims(windows.astype(np.float32, copy=False), axis=1)
         input_name = onnx_session.get_inputs()[0].name
+        onnx_bs = max(1, int(ONNX_INFER_BATCH_SIZE))
 
-        for i in range(0, len(X_np), batch_size):
-            batch_np = X_np[i:i+batch_size]
+        for i in range(0, len(X_np), onnx_bs):
+            batch_np = X_np[i:i+onnx_bs]
             logits = onnx_session.run(None, {input_name: batch_np})[0]
             logits = np.asarray(logits).reshape(-1)
             probs = 1.0 / (1.0 + np.exp(-logits))
             all_probs.extend(probs.tolist())
 
             if on_progress is not None:
-                on_progress(min(i + batch_size, len(X_np)), len(X_np))
+                on_progress(min(i + onnx_bs, len(X_np)), len(X_np))
 
-            if VERBOSE_INFERENCE_PROGRESS and i % (batch_size * 5) == 0:
+            if VERBOSE_INFERENCE_PROGRESS and i % (onnx_bs * 50) == 0:
                 pct = 100 * i / len(X_np)
-                print(f"   Inference(ONNX): {pct:.0f}% ({i}/{len(X_np)})")
+                print(f"   Inference(ONNX bs={onnx_bs}): {pct:.0f}% ({i}/{len(X_np)})")
 
         print(f"   Inference(ONNX): {time.time()-t0:.1f}s total")
         return np.array(all_probs, dtype=np.float32)
@@ -611,6 +609,10 @@ def predict():
 
         # ── Heatmap generation (disabled for faster testing) ───────────────
         heatmap_b64 = None
+        best_win_idx = None
+        best_win_confidence = None
+        best_window_start_sec = None
+        best_window_end_sec = None
         if seizure_detected and ENABLE_HEATMAP:
             set_request_progress(request_id, 92, 'heatmap', 'Generating Grad-CAM heatmap')
             print("   Generating heatmap for highest confidence window...")
@@ -618,6 +620,8 @@ def predict():
 
             best_win_idx       = int(all_probs.argmax())
             best_win_confidence = float(all_probs[best_win_idx] * 100)
+            best_window_start_sec = float(time_starts[best_win_idx])
+            best_window_end_sec = float(time_starts[best_win_idx] + 4.0)
 
             cam_scores, _ = generate_heatmap_for_window(
                 windows[best_win_idx]
@@ -662,6 +666,14 @@ def predict():
             'max_probability_raw': float(all_probs.max()),
             'max_confidence'  : float(all_probs.max() * 100),
             'top_windows'     : top_windows,
+            'probability_series': np.asarray(all_probs, dtype=np.float32).tolist(),
+            'time_starts': np.asarray(time_starts, dtype=np.float32).tolist(),
+            'heatmap_window': ({
+                'window_index': int(best_win_idx),
+                'start_sec': float(best_window_start_sec),
+                'end_sec': float(best_window_end_sec),
+                'confidence_percent': float(best_win_confidence),
+            } if best_win_idx is not None else None),
             'heatmap'         : heatmap_b64,
             # Summary for frontend display
             'summary': (
