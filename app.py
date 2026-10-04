@@ -16,7 +16,7 @@ import threading
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-from scipy.interpolate import interp1d
+from scipy.interpolate import interp1d, griddata
 import io
 import mne
 
@@ -53,6 +53,169 @@ VERBOSE_INFERENCE_PROGRESS = False
 REQUEST_PROGRESS = {}
 REQUEST_PROGRESS_LOCK = threading.Lock()
 onnx_session = None
+
+# Approximate 10-20 2D layout coordinates in normalized head space.
+ELECTRODE_POS_2D = {
+    'FP1': (-0.40, 0.92), 'FP2': (0.40, 0.92),
+    'F7': (-0.86, 0.52),  'F3': (-0.42, 0.52),  'FZ': (0.00, 0.58),  'F4': (0.42, 0.52),  'F8': (0.86, 0.52),
+    'T7': (-0.98, 0.00),  'T3': (-0.98, 0.00),  'C3': (-0.48, 0.00), 'CZ': (0.00, 0.00), 'C4': (0.48, 0.00),
+    'T8': (0.98, 0.00),   'T4': (0.98, 0.00),
+    'P7': (-0.86, -0.52), 'T5': (-0.86, -0.52), 'P3': (-0.42, -0.52), 'PZ': (0.00, -0.58), 'P4': (0.42, -0.52),
+    'P8': (0.86, -0.52),  'T6': (0.86, -0.52),
+    'O1': (-0.40, -0.92), 'O2': (0.40, -0.92),  'OZ': (0.00, -0.95),
+    'A1': (-1.05, -0.15), 'A2': (1.05, -0.15),
+}
+
+
+def _canonicalize_channel_token(token):
+    t = str(token).upper().strip()
+    t = t.replace('EEG ', '').replace('REF', '').replace('.', '').replace(' ', '')
+    t = t.replace('FPZ', 'FZ')
+    return t
+
+
+def _channel_xy_from_name(ch_name):
+    name = str(ch_name).upper().strip()
+    parts = [p for p in name.replace(' ', '').split('-') if p]
+    if not parts:
+        parts = [name]
+
+    pts = []
+    for p in parts:
+        key = _canonicalize_channel_token(p)
+        if key in ELECTRODE_POS_2D:
+            pts.append(ELECTRODE_POS_2D[key])
+
+    if not pts:
+        return None
+
+    if len(pts) == 1:
+        return pts[0]
+
+    # Bipolar channel => place marker midway between both electrodes.
+    x = float(sum(v[0] for v in pts) / len(pts))
+    y = float(sum(v[1] for v in pts) / len(pts))
+    return (x, y)
+
+
+def create_brain_topography_image(channel_names, channel_importance, top_k=3):
+    """Create a scalp-like topography image and return base64 + top-k channels."""
+    if channel_names is None or channel_importance is None:
+        return None, []
+
+    scores = np.asarray(channel_importance, dtype=np.float32)
+    if scores.size == 0:
+        return None, []
+
+    n = min(len(channel_names), len(scores))
+    if n == 0:
+        return None, []
+
+    scores = scores[:n]
+    names = list(channel_names[:n])
+
+    order = np.argsort(scores)[::-1]
+    top_idx = order[:max(1, min(int(top_k), n))]
+
+    top_channels = [
+        {
+            'name': str(names[i]),
+            'importance': float(scores[i]),
+            'importance_percent': float(scores[i] * 100.0),
+        }
+        for i in top_idx
+    ]
+
+    # Build interpolation points using only top-k channels for display emphasis.
+    pts = []
+    vals = []
+    for i in top_idx:
+        xy = _channel_xy_from_name(names[i])
+        if xy is None:
+            continue
+        pts.append(xy)
+        vals.append(float(scores[i]))
+
+    if len(pts) < 2:
+        return None, top_channels
+
+    # Add low-value boundary anchors to keep contours inside a scalp outline.
+    theta = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    for t in theta:
+        pts.append((0.99 * np.cos(t), 0.99 * np.sin(t)))
+        vals.append(0.0)
+
+    pts = np.asarray(pts, dtype=np.float32)
+    vals = np.asarray(vals, dtype=np.float32)
+
+    gx, gy = np.mgrid[-1.05:1.05:240j, -1.05:1.05:240j]
+    zi = griddata(pts, vals, (gx, gy), method='cubic', fill_value=np.nan)
+    if np.isnan(zi).all():
+        zi = griddata(pts, vals, (gx, gy), method='nearest', fill_value=0.0)
+    else:
+        nearest = griddata(pts, vals, (gx, gy), method='nearest', fill_value=0.0)
+        zi = np.where(np.isnan(zi), nearest, zi)
+
+    r = np.sqrt(gx**2 + gy**2)
+    mask = r <= 1.0
+    zmask = np.ma.array(zi, mask=~mask)
+
+    fig, ax = plt.subplots(figsize=(5.5, 5.5), dpi=140)
+    fig.patch.set_facecolor('#0b1020')
+    ax.set_facecolor('#0b1020')
+
+    im = ax.imshow(
+        zmask.T,
+        origin='lower',
+        extent=[-1.05, 1.05, -1.05, 1.05],
+        cmap='jet',
+        vmin=0.0,
+        vmax=max(0.25, float(np.nanmax(vals))),
+        interpolation='bilinear'
+    )
+
+    # Head outline + simple nose/ears to look like EEG topomap style.
+    head = plt.Circle((0, 0), 1.0, edgecolor='white', facecolor='none', linewidth=2)
+    ax.add_patch(head)
+    ax.plot([-0.12, 0.0, 0.12], [1.0, 1.10, 1.0], color='white', linewidth=2)
+    ax.plot([-1.00, -1.07, -1.00], [0.18, 0.0, -0.18], color='white', linewidth=2)
+    ax.plot([1.00, 1.07, 1.00], [0.18, 0.0, -0.18], color='white', linewidth=2)
+
+    # Mark and label top-3 channels only.
+    for row in top_channels:
+        xy = _channel_xy_from_name(row['name'])
+        if xy is None:
+            continue
+        ax.scatter([xy[0]], [xy[1]], s=36, c='white', edgecolors='black', linewidths=0.7, zorder=6)
+        ax.text(
+            xy[0] + 0.02,
+            xy[1] + 0.02,
+            row['name'],
+            color='white',
+            fontsize=8,
+            fontweight='bold',
+            zorder=7,
+            bbox=dict(facecolor=(0, 0, 0, 0.45), edgecolor='none', pad=1.5)
+        )
+
+    cbar = plt.colorbar(im, ax=ax, fraction=0.05, pad=0.04)
+    cbar.set_label('Importance', color='white', fontsize=8)
+    cbar.ax.yaxis.set_tick_params(color='white', labelsize=7)
+    plt.setp(plt.getp(cbar.ax.axes, 'yticklabels'), color='white')
+
+    ax.set_xlim(-1.15, 1.2)
+    ax.set_ylim(-1.12, 1.15)
+    ax.set_aspect('equal')
+    ax.axis('off')
+    ax.set_title('Brain Topography (Top 3 Channels)', color='white', fontsize=10, pad=8)
+
+    buf = io.BytesIO()
+    plt.savefig(buf, format='png', bbox_inches='tight', facecolor=fig.get_facecolor())
+    buf.seek(0)
+    b64 = base64.b64encode(buf.read()).decode('utf-8')
+    plt.close(fig)
+
+    return b64, top_channels
 
 
 def set_request_progress(request_id, percent, stage, detail=None, done=False, error=None):
@@ -96,16 +259,31 @@ def _export_model_to_onnx_if_needed(
     dummy = torch.randn(1, 1, n_channels, n_timepoints, device=DEVICE)
     torch_model.eval()
     with torch.no_grad():
-        torch.onnx.export(
-            torch_model,
-            dummy,
-            onnx_path,
-            export_params=True,
-            opset_version=17,
-            do_constant_folding=True,
-            input_names=['input'],
-            output_names=['logits'],
-        )
+        try:
+            # Prefer the dynamo exporter first: it supports more ops than the legacy path.
+            torch.onnx.export(
+                torch_model,
+                dummy,
+                onnx_path,
+                export_params=True,
+                opset_version=18,
+                do_constant_folding=True,
+                input_names=['input'],
+                output_names=['logits'],
+                dynamo=True,
+            )
+        except Exception as dynamo_error:
+            print(f"⚠️  Dynamo ONNX export failed: {dynamo_error}. Retrying legacy export...")
+            torch.onnx.export(
+                torch_model,
+                dummy,
+                onnx_path,
+                export_params=True,
+                opset_version=17,
+                do_constant_folding=True,
+                input_names=['input'],
+                output_names=['logits'],
+            )
     print(f"✅ ONNX export complete: {onnx_path}")
 
 
@@ -245,7 +423,7 @@ def fast_preprocess_and_window(edf_path,
     time_starts = segment_start_sec + (np.arange(n_windows) * step_sec)
 
     print(f"   Windowing    : {time.time()-t1:.1f}s  ({n_windows} windows)")
-    return windows, time_starts, sfreq
+    return windows, time_starts, sfreq, list(raw.ch_names)
 
 
 # ── Fix 2+3: Fast batch inference + heatmap only if seizure ───────────────
@@ -405,7 +583,7 @@ def generate_heatmap_for_window(window):
     hook.remove()
 
     if not activations or not gradients:
-        return None, prob
+        return None, prob, None, None
 
     act  = activations[0]
     grad = gradients[0]
@@ -423,7 +601,7 @@ def generate_heatmap_for_window(window):
         w   = grad.mean(dim=1, keepdim=True)
         cam = torch.relu((w * act).sum(dim=0)).squeeze()
     else:
-        return None, prob
+        return None, prob, None, None
 
     cam = cam.detach().cpu().numpy()
 
@@ -432,7 +610,28 @@ def generate_heatmap_for_window(window):
     else:
         cam = np.ones_like(cam) * 0.5
 
-    return cam, prob
+    # Input-gradient saliency gives channel-level and time-level model focus
+    # for this specific 4s window.
+    x_grad = x.grad.detach().cpu().numpy().squeeze()  # (n_channels, n_timepoints)
+    grad_abs = np.abs(x_grad)
+
+    channel_importance = grad_abs.mean(axis=1)
+    if channel_importance.max() > channel_importance.min():
+        channel_importance = (channel_importance - channel_importance.min()) / (
+            channel_importance.max() - channel_importance.min()
+        )
+    else:
+        channel_importance = np.ones_like(channel_importance) * 0.5
+
+    temporal_attention = grad_abs.mean(axis=0)
+    if temporal_attention.max() > temporal_attention.min():
+        temporal_attention = (temporal_attention - temporal_attention.min()) / (
+            temporal_attention.max() - temporal_attention.min()
+        )
+    else:
+        temporal_attention = np.ones_like(temporal_attention) * 0.5
+
+    return cam, prob, temporal_attention.astype(np.float32), channel_importance.astype(np.float32)
 
 
 def create_heatmap_image(window, cam_scores, confidence):
@@ -563,7 +762,7 @@ def predict():
 
         # Step 1: Preprocess + window
         set_request_progress(request_id, 12, 'preprocess', 'Reading EDF and running filtering/resampling/windowing')
-        windows, time_starts, sfreq = fast_preprocess_and_window(
+        windows, time_starts, sfreq, eeg_channels = fast_preprocess_and_window(
             tmp_path,
             start_sec=start_sec,
             max_duration_sec=max_duration_sec
@@ -613,6 +812,12 @@ def predict():
         best_win_confidence = None
         best_window_start_sec = None
         best_window_end_sec = None
+        temporal_attention_bars = None
+        temporal_peak_sec = None
+        channel_importance = None
+        brain_topography_b64 = None
+        top_channels = []
+        topography_primary_channel = None
         if seizure_detected and ENABLE_HEATMAP:
             set_request_progress(request_id, 92, 'heatmap', 'Generating Grad-CAM heatmap')
             print("   Generating heatmap for highest confidence window...")
@@ -623,7 +828,7 @@ def predict():
             best_window_start_sec = float(time_starts[best_win_idx])
             best_window_end_sec = float(time_starts[best_win_idx] + 4.0)
 
-            cam_scores, _ = generate_heatmap_for_window(
+            cam_scores, _, temporal_attn, channel_attn = generate_heatmap_for_window(
                 windows[best_win_idx]
             )
 
@@ -633,6 +838,40 @@ def predict():
                     cam_scores,
                     best_win_confidence
                 )
+
+            if temporal_attn is not None and len(temporal_attn) > 0:
+                # Compress 4-second window into exactly 4 bins (1 bar per second).
+                n_bins = 4
+                edges = np.linspace(0, len(temporal_attn), n_bins + 1, dtype=int)
+                bars = []
+                for i in range(n_bins):
+                    s = edges[i]
+                    e = edges[i + 1]
+                    if e <= s:
+                        e = min(len(temporal_attn), s + 1)
+                    bars.append(float(np.mean(temporal_attn[s:e])))
+
+                bars_np = np.asarray(bars, dtype=np.float32)
+                if bars_np.max() > bars_np.min():
+                    bars_np = (bars_np - bars_np.min()) / (bars_np.max() - bars_np.min())
+                else:
+                    bars_np = np.ones_like(bars_np) * 0.5
+
+                temporal_attention_bars = bars_np.tolist()
+                peak_idx = int(np.argmax(bars_np))
+                # 4s window, 4 bins => 1s per bin, report bin center in seconds.
+                temporal_peak_sec = float((peak_idx + 0.5) * (4.0 / n_bins))
+
+            if channel_attn is not None and len(channel_attn) > 0:
+                channel_importance = np.asarray(channel_attn, dtype=np.float32).tolist()
+                brain_topography_b64, top_channels = create_brain_topography_image(
+                    eeg_channels,
+                    channel_importance,
+                    top_k=3,
+                )
+                if top_channels:
+                    topography_primary_channel = top_channels[0].get('name')
+
                 print(f"   Heatmap: {time.time()-t_heatmap:.1f}s")
         elif seizure_detected:
             print("   Seizure detected — heatmap generation disabled ✅")
@@ -668,6 +907,7 @@ def predict():
             'top_windows'     : top_windows,
             'probability_series': np.asarray(all_probs, dtype=np.float32).tolist(),
             'time_starts': np.asarray(time_starts, dtype=np.float32).tolist(),
+            'eeg_channels': eeg_channels,
             'heatmap_window': ({
                 'window_index': int(best_win_idx),
                 'start_sec': float(best_window_start_sec),
@@ -675,6 +915,12 @@ def predict():
                 'confidence_percent': float(best_win_confidence),
             } if best_win_idx is not None else None),
             'heatmap'         : heatmap_b64,
+            'temporal_attention': temporal_attention_bars,
+            'temporal_peak_sec': temporal_peak_sec,
+            'channel_importance': channel_importance,
+            'brain_topography': brain_topography_b64,
+            'top_channels': top_channels,
+            'topography_primary_channel': topography_primary_channel,
             # Summary for frontend display
             'summary': (
                 f"Detected {len(seizure_events)} seizure event(s) "

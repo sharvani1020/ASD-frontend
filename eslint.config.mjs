@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Non-source dirs that OOM ESLint if walked.
+    ".venv/**",
+    ".kilo/**",
+    "ASD-frontend/**",
+    "ASD-frontend-main/**",
   ]),
 ]);
 

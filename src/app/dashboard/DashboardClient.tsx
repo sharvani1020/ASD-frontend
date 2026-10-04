@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import {
@@ -28,6 +28,8 @@ interface Recording {
   duration: string;
   status: "Processed" | "Processing" | "Failed";
   action: string;
+  analyzedAt?: string;
+  result?: AnalysisResult;
 }
 
 interface Patient {
@@ -39,7 +41,52 @@ interface Patient {
   symptoms: string;
 }
 
+interface SeizureEvent {
+  start_sec: number;
+  end_sec: number;
+  confidence: number;
+  duration_sec: number;
+}
+
+interface AnalysisResult {
+  filename: string;
+  total_windows: number;
+  processing_time_sec: number;
+  seizure_detected: boolean;
+  seizure_count: number;
+  seizure_windows: number;
+  seizure_events: SeizureEvent[];
+  threshold_percent: number;
+  max_confidence: number;
+  probability_series: number[];
+  time_starts: number[];
+  eeg_channels?: string[];
+  temporal_attention?: number[];
+  temporal_peak_sec?: number | null;
+  channel_importance?: number[];
+  brain_topography?: string | null;
+  top_channels?: Array<{ name: string; importance: number; importance_percent: number }>;
+  topography_primary_channel?: string | null;
+  heatmap_window?: {
+    window_index: number;
+    start_sec: number;
+    end_sec: number;
+    confidence_percent: number;
+  } | null;
+  heatmap?: string | null;
+  summary: string;
+}
+
+interface BackendProgress {
+  percent: number;
+  stage: string;
+  detail?: string | null;
+  done: boolean;
+  error?: string | null;
+}
+
 export default function DashboardClient() {
+  const backendBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:5055";
   const [patients, setPatients] = useState<Patient[]>([]);
   const [showAddPatientModal, setShowAddPatientModal] = useState(false);
   const [newPatient, setNewPatient] = useState({ firstName: "", lastName: "", gender: "Male", age: "", symptoms: "" });
@@ -54,6 +101,11 @@ export default function DashboardClient() {
   const [selectedPatient, setSelectedPatient] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState("");
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
+  const [analysisProgress, setAnalysisProgress] = useState<BackendProgress | null>(null);
+  const [inferenceDone, setInferenceDone] = useState<number | null>(null);
+  const [inferenceTotal, setInferenceTotal] = useState<number | null>(null);
+  const [etaSec, setEtaSec] = useState<number | null>(null);
 
   const [verificationStatus, setVerificationStatus] = useState<string | null>(null);
   const [noteContent, setNoteContent] = useState("");
@@ -101,9 +153,20 @@ export default function DashboardClient() {
     try {
       const storedRecs = window.localStorage.getItem("neurolens_recordings");
       if (storedRecs) {
-        const parsedRecs = JSON.parse(storedRecs) as Recording[];
+        const parsedRecs = JSON.parse(storedRecs) as Partial<Recording>[];
+        const normalizedRecs: Recording[] = parsedRecs.map((rec) => ({
+          patient: String(rec.patient ?? ""),
+          file: String(rec.file ?? ""),
+          date: String(rec.date ?? new Date().toISOString().split("T")[0]),
+          duration: String(rec.duration ?? "0s"),
+          status: (rec.status === "Processed" || rec.status === "Processing" || rec.status === "Failed") ? rec.status : "Processed",
+          action: String(rec.action ?? "View Results"),
+          analyzedAt: typeof rec.analyzedAt === "string" ? rec.analyzedAt : undefined,
+          result: rec.result as AnalysisResult | undefined,
+        }));
+
         // Auto-clean any duplicates from older sessions
-        const uniqueRecs = parsedRecs.filter((rec, index, self) =>
+        const uniqueRecs = normalizedRecs.filter((rec, index, self) =>
           index === self.findIndex((t) => (
             t.patient === rec.patient && t.file === rec.file
           ))
@@ -120,6 +183,11 @@ export default function DashboardClient() {
     setSelectedPatient("");
     setSelectedFile(null);
     setUploadError("");
+    setAnalysisResult(null);
+    setAnalysisProgress(null);
+    setInferenceDone(null);
+    setInferenceTotal(null);
+    setEtaSec(null);
     setVerificationStatus(null);
     setNoteContent("");
   };
@@ -132,46 +200,115 @@ export default function DashboardClient() {
     }
   };
 
-  const startAnalysis = () => {
+  const startAnalysis = async () => {
     if (!selectedPatient) {
       setUploadError("Please select a patient before analysing.");
       return;
     }
+    if (!selectedFile) {
+      setUploadError("Please upload a valid .edf file before analysing.");
+      return;
+    }
+    if (!selectedFile.name.toLowerCase().endsWith(".edf")) {
+      setUploadError("Only .edf files are supported.");
+      return;
+    }
+
     setUploadError("");
-    // Hide old results & start processing animation
     setIsAnalysed(false);
     setIsAnalyzing(true);
-    
-    // Simulate real analysis time
-    setTimeout(() => {
+    setAnalysisProgress({ percent: 0, stage: "queued", detail: "Preparing upload", done: false });
+    setInferenceDone(null);
+    setInferenceTotal(null);
+    setEtaSec(null);
+
+    let progressTimer: number | undefined;
+    try {
+      const requestId = crypto.randomUUID();
+      const startedAt = Date.now();
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      formData.append("request_id", requestId);
+
+      progressTimer = window.setInterval(async () => {
+        try {
+          const progressResp = await fetch(`${backendBaseUrl}/progress/${requestId}`);
+          if (!progressResp.ok) return;
+
+          const progress = await progressResp.json() as BackendProgress;
+          setAnalysisProgress(progress);
+
+          const detail = progress?.detail || "";
+          const m = detail.match(/Inference batches:\s*(\d+)\/(\d+)\s*windows/i);
+          if (m) {
+            const done = Number(m[1]);
+            const total = Number(m[2]);
+            setInferenceDone(done);
+            setInferenceTotal(total);
+          }
+
+          if (progress.percent > 2 && progress.percent < 100) {
+            const elapsed = (Date.now() - startedAt) / 1000;
+            const estTotal = elapsed / (progress.percent / 100);
+            const remaining = Math.max(0, Math.round(estTotal - elapsed));
+            setEtaSec(remaining);
+          }
+        } catch (_err) {
+          // Keep polling best-effort; prediction request result is source of truth.
+        }
+      }, 1500);
+
+      const response = await fetch(`${backendBaseUrl}/predict`, {
+        method: "POST",
+        body: formData,
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result?.error || "Failed to analyze EEG file.");
+      }
+
+      const normalizedResult = result as AnalysisResult;
+
       setIsAnalyzing(false);
       setIsAnalysed(true);
-      
+      setAnalysisResult(normalizedResult);
+      setAnalysisProgress({ percent: 100, stage: "done", detail: "Prediction complete", done: true });
+
       const matchedPatientEntry = patients.find(p => p.id === selectedPatient);
-      // If not found in dynamic map, check if it's one of the mock ID leftovers or just show id
       const patientNameFormatted = matchedPatientEntry ? matchedPatientEntry.id : selectedPatient;
-      
+
       setRecordingsList(prev => {
-        const fileUploadName = selectedFile?.name || "eeg_recording.edf";
-        
-        // Remove old occurrences of EXACT same patient+file before adding it anew to prevent duplicates
+        const fileUploadName = selectedFile.name;
         const filteredList = prev.filter(r => !(r.patient === patientNameFormatted && r.file === fileUploadName));
-        
+
         const newList: Recording[] = [
           {
             patient: patientNameFormatted,
             file: fileUploadName,
             date: new Date().toISOString().split("T")[0],
-            duration: "04:30:00", // using mock value for now
+            duration: `${Math.max(1, Math.round((normalizedResult?.processing_time_sec || 0)))}s`,
             status: "Processed",
-            action: "View Results"
+            action: "View Results",
+            analyzedAt: new Date().toISOString(),
+            result: normalizedResult,
           },
           ...filteredList
         ];
         window.localStorage.setItem("neurolens_recordings", JSON.stringify(newList));
         return newList;
       });
-    }, 1800); // 1.8 seconds processing time
+    } catch (error) {
+      setIsAnalyzing(false);
+      setIsAnalysed(false);
+      const message = error instanceof Error ? error.message : "Analysis failed.";
+      setUploadError(message);
+      setAnalysisProgress({ percent: 100, stage: "error", detail: message, done: true, error: message });
+    } finally {
+      if (progressTimer) {
+        window.clearInterval(progressTimer);
+      }
+    }
   };
 
   const handleAddNote = () => {
@@ -196,44 +333,207 @@ export default function DashboardClient() {
   };
 
   const handleDownloadPDF = () => {
-    const doc = new jsPDF();
+    if (!analysisResult) {
+      setUploadError("No analysis available to export.");
+      return;
+    }
+
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 14;
+    const usableWidth = pageWidth - margin * 2;
+
+    const matchedPatient = patients.find(p => p.id === selectedPatient);
+    const patientName = matchedPatient
+      ? `${matchedPatient.firstName} ${matchedPatient.lastName}`
+      : (selectedPatient || "Unknown");
+    const patientId = matchedPatient?.id || selectedPatient || "Unknown";
+    const reportDate = new Date();
+    const reportDateLabel = reportDate.toLocaleString();
+    const reportId = `NRL-${reportDate.getTime().toString(36).toUpperCase()}`;
+    const doctorName = doctorLastName ? `Dr. ${doctorLastName}` : "Dr. Unassigned";
+    const verificationLabel = verificationStatus
+      ? verificationStatus.charAt(0).toUpperCase() + verificationStatus.slice(1)
+      : "Pending";
+
+    let y = 16;
+    const ensureSpace = (required: number) => {
+      if (y + required <= pageHeight - 12) return;
+      doc.addPage();
+      y = 16;
+    };
+
+    const addSectionTitle = (title: string) => {
+      ensureSpace(10);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.text(title, margin, y);
+      y += 7;
+    };
+
+    const addBody = (text: string, size = 10, indent = 0) => {
+      const wrapped = doc.splitTextToSize(text, usableWidth - indent);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(size);
+      const blockHeight = wrapped.length * 5;
+      ensureSpace(blockHeight + 2);
+      doc.text(wrapped, margin + indent, y);
+      y += blockHeight + 1;
+    };
+
+    // 1. Cover Page
+    doc.setFillColor(245, 247, 252);
+    doc.rect(margin, y - 4, usableWidth, 42, "F");
     doc.setFont("helvetica", "bold");
-    doc.text("Mock Up Results", 10, 20);
+    doc.setFontSize(18);
+    doc.text("EEG Seizure Analysis Report", margin + 4, y + 6);
+    doc.setFontSize(11);
     doc.setFont("helvetica", "normal");
-    
-    const lines = [
-      `Patient Name: ${patients.find(p => p.id === selectedPatient) ? `${patients.find(p => p.id === selectedPatient)?.firstName} ${patients.find(p => p.id === selectedPatient)?.lastName}` : (selectedPatient || "Unknown")}`,
-      `Date of Report: ${new Date().toLocaleDateString()}`,
-      "Recording Duration: 4.5 hours",
-      "",
-      "--- Your EEG Analysis Report ---",
-      "This report summarizes the findings from your recent EEG scan.",
-      "",
-      "1. What We Looked At:",
-      "   We analyzed 4.5 hours of brain wave activity reading from 23 sensors.",
-      "   Our AI system scanned 8,100 segments (4 seconds each) of this data.",
-      "",
-      "2. What We Found:",
-      "   - Seizure Events: 2 brief abnormal events were detected.",
-      "   - AI Confidence: The system is 92.3% confident in these detections.",
-      "",
-      "3. What This Means For You:",
-      "   Don't panic. These events have been flagged by our AI specifically for",
-      `   your doctor (Dr. ${doctorLastName}) to review. Many flagged events are minor.`,
-      "   Your neurologist will examine these moments in detail to verify.",
-      "",
-      "--- Next Steps ---",
-      "This report has been uploaded to your profile. Your clinical team will",
-      "reach out shortly to discuss these results and any necessary actions."
-    ];
-    
-    let y = 30;
-    lines.forEach(line => {
-      doc.text(line, 10, y);
-      y += 10;
+    doc.text("NeuroLens Clinical Dashboard", margin + 4, y + 13);
+    y += 22;
+
+    doc.setFontSize(10);
+    doc.text(`Report ID: ${reportId}`, margin + 4, y);
+    y += 5;
+    doc.text(`Patient: ${patientName} (${patientId})`, margin + 4, y);
+    y += 5;
+    doc.text(`Doctor: ${doctorName}`, margin + 4, y);
+    y += 5;
+    doc.text(`Generated: ${reportDateLabel}`, margin + 4, y);
+    y += 8;
+    addBody(
+      "Disclaimer: This AI report provides decision-support information and does not replace clinical diagnosis. All findings must be reviewed by a qualified neurologist.",
+      9
+    );
+    y += 2;
+
+    // 3. Event Timeline
+    addSectionTitle("3. Event Timeline");
+    addBody("Visual timeline of detected seizure events with simple confidence explanation.", 9);
+
+    const timelineX = margin + 2;
+    const timelineW = usableWidth - 4;
+    const timelineY = y;
+    const timelineH = 6;
+    const totalSeconds = Math.max(1, totalDurationSec);
+    doc.setDrawColor(150, 158, 176);
+    doc.setFillColor(232, 236, 245);
+    doc.roundedRect(timelineX, timelineY, timelineW, timelineH, 2, 2, "FD");
+
+    (analysisResult.seizure_events || []).forEach((event) => {
+      const left = timelineX + (Math.max(0, event.start_sec) / totalSeconds) * timelineW;
+      const width = Math.max(1.2, ((event.end_sec - event.start_sec) / totalSeconds) * timelineW);
+      doc.setFillColor(229, 72, 77);
+      doc.rect(left, timelineY, width, timelineH, "F");
     });
-    
-    doc.save("mock_up_results.pdf");
+
+    doc.setFontSize(8);
+    doc.setTextColor(90, 97, 116);
+    doc.text("00:00:00", timelineX, timelineY + 10);
+    doc.text(formatClock(totalSeconds), timelineX + timelineW - 18, timelineY + 10);
+    doc.setTextColor(0, 0, 0);
+    y = timelineY + 16;
+
+    const events = analysisResult.seizure_events || [];
+    if (!events.length) {
+      addBody("No seizure events were detected in this recording.");
+    } else {
+      events.forEach((event, idx) => {
+        ensureSpace(24);
+        doc.setFillColor(248, 250, 255);
+        doc.setDrawColor(200, 208, 228);
+        doc.roundedRect(margin, y, usableWidth, 20, 2, 2, "FD");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(10);
+        doc.text(`Event ${idx + 1}`, margin + 3, y + 6);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9);
+        doc.text(`When: ${formatClock(event.start_sec)} - ${formatClock(event.end_sec)}`, margin + 3, y + 11);
+        doc.text(`Duration: ${formatDurationLabel(event.duration_sec)} | Confidence: ${Number(event.confidence || 0).toFixed(1)}%`, margin + 3, y + 16);
+        doc.text("Interpretation: Higher confidence means the model saw stronger seizure-like EEG patterns.", margin + 3, y + 20);
+        y += 24;
+      });
+    }
+
+    // 5. Brain Topography
+    addSectionTitle("5. Brain Topography");
+    addBody("Electrode-level importance map from the highest-probability seizure window.", 9);
+
+    const topographyImage = analysisResult.brain_topography
+      ? `data:image/png;base64,${analysisResult.brain_topography}`
+      : null;
+    const mapBoxH = 72;
+    ensureSpace(mapBoxH + 22);
+
+    if (topographyImage) {
+      doc.addImage(topographyImage, "PNG", margin, y, 72, mapBoxH);
+    } else {
+      doc.setDrawColor(180, 188, 205);
+      doc.roundedRect(margin, y, 72, mapBoxH, 2, 2, "D");
+      doc.setFontSize(9);
+      doc.text("Topography image", margin + 16, y + 34);
+      doc.text("not available", margin + 19, y + 39);
+    }
+
+    const rightX = margin + 78;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("Color Legend", rightX, y + 6);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+
+    doc.setFillColor(59, 130, 246);
+    doc.rect(rightX, y + 10, 8, 4, "F");
+    doc.text("Low importance", rightX + 11, y + 13.5);
+    doc.setFillColor(245, 158, 11);
+    doc.rect(rightX, y + 17, 8, 4, "F");
+    doc.text("Medium importance", rightX + 11, y + 20.5);
+    doc.setFillColor(229, 72, 77);
+    doc.rect(rightX, y + 24, 8, 4, "F");
+    doc.text("High importance", rightX + 11, y + 27.5);
+
+    doc.setFont("helvetica", "bold");
+    doc.text("Top Channels", rightX, y + 36);
+    doc.setFont("helvetica", "normal");
+    const topChannels = (analysisResult.top_channels || []).slice(0, 3);
+    if (!topChannels.length) {
+      doc.text("No channel scores available.", rightX, y + 42);
+    } else {
+      topChannels.forEach((ch, idx) => {
+        doc.text(`${idx + 1}. ${ch.name}: ${Number(ch.importance_percent).toFixed(1)}% importance`, rightX, y + 42 + idx * 6);
+      });
+    }
+
+    if (analysisResult.topography_primary_channel) {
+      doc.text(`Primary focus channel: ${analysisResult.topography_primary_channel}`, rightX, y + 62);
+    }
+
+    y += mapBoxH + 8;
+
+    // 7. Doctor's Notes
+    addSectionTitle("7. Doctor's Notes");
+    addBody(`Verification Status: ${verificationLabel}`);
+    addBody(`Clinician Observation: ${noteContent?.trim() ? noteContent.trim() : "No additional doctor note provided."}`);
+
+    // 8. Next Steps
+    addSectionTitle("8. Next Steps");
+    addBody("Template-based recommendations (doctor may check as applicable):", 9);
+    [
+      "[ ] Schedule follow-up EEG",
+      "[ ] Consider medication review",
+      "[ ] Correlate with clinical seizure diary",
+      "[ ] Refer for specialist neurology consult",
+      "[ ] Repeat analysis after treatment adjustment",
+    ].forEach((item) => addBody(item, 10, 2));
+
+    addBody(
+      "Closing Statement: These findings should be interpreted alongside clinical history, neurological examination, and physician judgment.",
+      9
+    );
+
+    const safePatientId = patientId.replace(/[^a-zA-Z0-9_-]/g, "_");
+    doc.save(`eeg_report_${safePatientId}_${reportDate.toISOString().slice(0, 10)}.pdf`);
   };
 
   const handleUploadReport = () => {
@@ -259,23 +559,71 @@ export default function DashboardClient() {
     }, 1500);
   };
 
-  // Mock data for Chart.js
+  const formatClock = (seconds: number) => {
+    const total = Math.max(0, Math.floor(seconds));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return [h, m, s].map(v => String(v).padStart(2, "0")).join(":");
+  };
+
+  const formatDurationLabel = (seconds: number) => {
+    if (!Number.isFinite(seconds) || seconds <= 0) return "0s";
+    if (seconds < 60) return `${Math.round(seconds)}s`;
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.round(seconds % 60);
+    return `${mins}m ${secs}s`;
+  };
+
+  const formatEta = (seconds: number | null) => {
+    if (seconds === null || !Number.isFinite(seconds)) return "Estimating...";
+    const s = Math.max(0, Math.floor(seconds));
+    const mm = Math.floor(s / 60);
+    const ss = s % 60;
+    return `${mm}m ${String(ss).padStart(2, "0")}s`;
+  };
+
+  const seizureEvents = analysisResult?.seizure_events ?? [];
+  const totalDurationSec = useMemo(() => {
+    if (!analysisResult?.time_starts?.length) return 0;
+    return Number(analysisResult.time_starts[analysisResult.time_starts.length - 1]) + 4;
+  }, [analysisResult]);
+
+  const chartSeries = useMemo(() => {
+    const probs = analysisResult?.probability_series ?? [];
+    const times = analysisResult?.time_starts ?? [];
+    if (!probs.length || !times.length) {
+      return { labels: [] as string[], points: [] as number[] };
+    }
+
+    const maxPoints = 240;
+    const stride = Math.max(1, Math.ceil(probs.length / maxPoints));
+    const labels: string[] = [];
+    const points: number[] = [];
+
+    for (let i = 0; i < probs.length; i += stride) {
+      labels.push((times[i] / 60).toFixed(1));
+      points.push(Math.max(0, Math.min(1, Number(probs[i]))));
+    }
+
+    return { labels, points };
+  }, [analysisResult]);
+
+  const selectedEvent = selectedEventPopup ? seizureEvents[selectedEventPopup - 1] ?? null : null;
+
+  // Backend-driven data for Chart.js
   const chartData = {
-    labels: Array.from({ length: 40 }, (_, i) => (i * 4).toString()), // 0-160 mins
+    labels: chartSeries.labels,
     datasets: [
       {
         label: "Seizure Probability",
-        data: Array.from({ length: 40 }, (_, i) => {
-          if (i === 12 || i === 13) return 0.85 + Math.random() * 0.1; // ~35% mark
-          if (i === 24 || i === 25) return 0.75 + Math.random() * 0.15; // ~71% mark
-          return Math.random() * 0.2; // noise
-        }),
+        data: chartSeries.points,
         borderColor: "#5b8cff", // primary
         backgroundColor: "rgba(91, 140, 255, 0.1)",
-        borderWidth: 2,
+        borderWidth: 2.5,
         fill: true,
-        tension: 0.4,
-        pointRadius: 0,
+        tension: 0.28,
+        pointRadius: chartSeries.points.length < 120 ? 1 : 0,
         pointHoverRadius: 4,
       },
     ],
@@ -284,16 +632,20 @@ export default function DashboardClient() {
   const chartOptions = {
     responsive: true,
     maintainAspectRatio: false,
+    animation: false,
+    interaction: { mode: "index" as const, intersect: false },
+    elements: { line: { capBezierPoints: true } },
     scales: {
       x: {
         title: { display: true, text: "Time in minutes", color: "#707588" },
         grid: { color: "#1e253b" },
-        ticks: { color: "#8b90a7" },
+        ticks: { color: "#8b90a7", maxTicksLimit: 10 },
       },
       y: {
         title: { display: true, text: "Seizure Probability", color: "#707588" },
         min: 0,
         max: 1,
+        beginAtZero: true,
         grid: { color: "#1e253b" },
         ticks: { color: "#8b90a7" },
       },
@@ -436,19 +788,19 @@ export default function DashboardClient() {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-2">
                 <div className="bg-surface-container p-3 rounded-lg border border-outline-variant/10">
                   <div className="text-[10px] uppercase text-outline tracking-wider font-bold mb-1">Onset Time</div>
-                  <div className="font-mono text-sm text-on-surface font-bold">{selectedEventPopup === 1 ? '01:24:06' : '03:12:44'}</div>
+                  <div className="font-mono text-sm text-on-surface font-bold">{selectedEvent ? formatClock(selectedEvent.start_sec) : "-"}</div>
                 </div>
                 <div className="bg-surface-container p-3 rounded-lg border border-outline-variant/10">
                   <div className="text-[10px] uppercase text-outline tracking-wider font-bold mb-1">Duration</div>
-                  <div className="font-mono text-sm text-on-surface font-bold">{selectedEventPopup === 1 ? '47 seconds' : '31 seconds'}</div>
+                  <div className="font-mono text-sm text-on-surface font-bold">{selectedEvent ? formatDurationLabel(selectedEvent.duration_sec) : "-"}</div>
                 </div>
                 <div className="bg-surface-container p-3 rounded-lg border border-outline-variant/10">
-                  <div className="text-[10px] uppercase text-outline tracking-wider font-bold mb-1">Primary Channels</div>
-                  <div className="font-mono text-sm text-on-surface font-bold">{selectedEventPopup === 1 ? 'T3-T5, F7-F3' : 'C3-P3, T5-O1'}</div>
+                  <div className="text-[10px] uppercase text-outline tracking-wider font-bold mb-1">Seizure Window</div>
+                  <div className="font-mono text-sm text-on-surface font-bold">{selectedEvent ? `${formatClock(selectedEvent.start_sec)} - ${formatClock(selectedEvent.end_sec)}` : "-"}</div>
                 </div>
                 <div className="bg-surface-container p-3 rounded-lg border border-outline-variant/10">
                   <div className="text-[10px] uppercase text-outline tracking-wider font-bold mb-1">Model Confidence</div>
-                  <div className={`font-mono text-sm font-bold ${selectedEventPopup === 1 ? 'text-emerald-500' : 'text-primary'}`}>{selectedEventPopup === 1 ? '92.3%' : '78.6%'}</div>
+                  <div className="font-mono text-sm font-bold text-emerald-500">{selectedEvent ? `${Number(selectedEvent.confidence || 0).toFixed(1)}%` : "-"}</div>
                 </div>
               </div>
             </div>
@@ -713,10 +1065,7 @@ export default function DashboardClient() {
                     {/* Analyse Button */}
                     <div className="mt-4 w-full max-w-sm flex flex-col items-center shrink-0">
                        <button 
-                         onClick={() => {
-                            if (!selectedFile) setSelectedFile(new File([], "eeg_recording.edf")); // Mock file auto-fill
-                            setTimeout(startAnalysis, 50);
-                         }}
+                         onClick={() => { void startAnalysis(); }}
                          className="w-full bg-primary text-on-primary-fixed font-bold text-[14px] tracking-wide py-3.5 rounded-xl flex items-center justify-center gap-2 shadow-[0_4px_15px_rgba(91,140,255,0.3)] hover:shadow-[0_6px_25px_rgba(91,140,255,0.5)] transition-all hover:bg-primary-dim uppercase hover:-translate-y-0.5"
                        >
                           <span className="material-symbols-outlined text-[20px]">bolt</span> ANALYSE DATA
@@ -767,10 +1116,7 @@ export default function DashboardClient() {
 
                   <div className="flex-shrink-0 h-full">
                     <button 
-                       onClick={() => {
-                          if (!selectedFile) setSelectedFile(new File([], "eeg_recording.edf")); // Mock file auto-fill
-                          setTimeout(startAnalysis, 50);
-                       }}
+                        onClick={() => { void startAnalysis(); }}
                        className="h-full bg-primary text-on-primary-fixed font-headline font-bold transition-all duration-300 shadow-[0_4px_15px_rgba(91,140,255,0.3)] hover:shadow-[0_6px_25px_rgba(91,140,255,0.6)] hover:-translate-y-0.5 hover:bg-primary-dim flex justify-center items-center gap-2 px-8 rounded-xl"
                     >
                        <span className="material-symbols-outlined text-[20px]">science</span> 
@@ -796,7 +1142,20 @@ export default function DashboardClient() {
                   </div>
                   <div className="text-center space-y-2">
                     <h2 className="text-2xl font-bold font-headline text-on-surface">Injecting EEG Data...</h2>
-                    <p className="text-on-surface-variant text-sm font-mono uppercase tracking-[0.15em] animate-pulse">Running Neural Pattern Recognition Model</p>
+                    <p className="text-on-surface-variant text-sm font-mono uppercase tracking-[0.15em] animate-pulse">{analysisProgress?.detail || "Running Neural Pattern Recognition Model"}</p>
+                  </div>
+                  <div className="w-full space-y-3">
+                    <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+                      <div className="h-full bg-primary transition-all duration-500" style={{ width: `${Math.max(2, analysisProgress?.percent ?? 0)}%` }}></div>
+                    </div>
+                    <div className="flex justify-between text-xs font-mono text-on-surface-variant">
+                      <span>{Math.max(0, analysisProgress?.percent ?? 0)}%</span>
+                      <span>{analysisProgress?.stage || "processing"}</span>
+                    </div>
+                    <div className="flex justify-between text-xs font-mono text-outline">
+                      <span>{inferenceDone !== null && inferenceTotal !== null ? `${Math.max(0, inferenceTotal - inferenceDone).toLocaleString()} windows remaining` : "Window count pending"}</span>
+                      <span>ETA {formatEta(etaSec)}</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -809,12 +1168,12 @@ export default function DashboardClient() {
                 <div className="flex flex-wrap items-center gap-4 font-mono text-sm text-on-surface-variant bg-surface-container border border-outline-variant/30 px-6 py-4 rounded-xl mb-4">
                   <span className="text-on-surface font-semibold">Patient: {patients.find(p => p.id === selectedPatient) ? `${patients.find(p => p.id === selectedPatient)?.firstName} ${patients.find(p => p.id === selectedPatient)?.lastName}` : (selectedPatient || "Unknown")}</span>
                   <span className="opacity-40">|</span>
-                  <span>Duration: 4.5 hours</span>
+                  <span>Duration: {totalDurationSec > 0 ? `${(totalDurationSec / 3600).toFixed(1)} hours` : "-"}</span>
                   <span className="opacity-40">|</span>
-                  <span>Date: 14 Oct 2026</span>
+                  <span>Date: {new Date().toLocaleDateString()}</span>
                   <span className="opacity-40">|</span>
-                  <span className="bg-amber-500/10 text-amber-500 border border-amber-500/40 px-2 py-0.5 rounded uppercase text-[10px] font-bold tracking-widest">Seizure Found</span>
-                  <span className="bg-emerald-500/10 text-emerald-500 border border-emerald-500/40 px-2 py-0.5 rounded uppercase text-[10px] font-bold tracking-widest">92.3% Confidence</span>
+                  <span className={`px-2 py-0.5 rounded uppercase text-[10px] font-bold tracking-widest border ${analysisResult?.seizure_detected ? "bg-amber-500/10 text-amber-500 border-amber-500/40" : "bg-emerald-500/10 text-emerald-500 border-emerald-500/40"}`}>{analysisResult?.seizure_detected ? "Seizure Found" : "No Seizure"}</span>
+                  <span className="bg-emerald-500/10 text-emerald-500 border border-emerald-500/40 px-2 py-0.5 rounded uppercase text-[10px] font-bold tracking-widest">{(analysisResult?.max_confidence ?? 0).toFixed(1)}% Confidence</span>
                 </div>
 
                 {/* Alert Banner */}
@@ -822,8 +1181,8 @@ export default function DashboardClient() {
                   <div className="flex items-start gap-4">
                     <span className="material-symbols-outlined text-amber-500 text-[24px]">warning</span>
                     <div>
-                      <h2 className="text-lg font-headline font-bold text-amber-500 mt-0.5">Seizure Activity Detected</h2>
-                      <p className="text-sm font-mono text-on-surface-variant mt-1">2 events identified in this recording requiring clinical review.</p>
+                      <h2 className="text-lg font-headline font-bold text-amber-500 mt-0.5">{analysisResult?.seizure_detected ? "Seizure Activity Detected" : "No Seizure Activity Detected"}</h2>
+                        <p className="text-sm font-mono text-on-surface-variant mt-1">{analysisResult?.summary || "No analysis summary available."}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -850,7 +1209,7 @@ export default function DashboardClient() {
                       </div>
                       
                       <div className="mt-4 flex flex-col gap-1 w-full">
-                        <div className="text-[32px] font-bold text-cyan-600 dark:text-cyan-400 font-mono tracking-tight leading-none">4.5 hrs</div>
+                        <div className="text-[32px] font-bold text-cyan-600 dark:text-cyan-400 font-mono tracking-tight leading-none">{totalDurationSec > 0 ? `${(totalDurationSec / 3600).toFixed(1)}h` : "-"}</div>
                         <div className="text-[12px] text-on-surface-variant/80 mt-1">256 Hz | 23 channels</div>
                       </div>
                     </div>
@@ -866,7 +1225,7 @@ export default function DashboardClient() {
                       </div>
                       
                       <div className="mt-4 flex flex-col gap-1 w-full">
-                        <div className="text-[32px] font-bold text-amber-600 dark:text-amber-500 font-mono tracking-tight leading-none">2</div>
+                        <div className="text-[32px] font-bold text-amber-600 dark:text-amber-500 font-mono tracking-tight leading-none">{analysisResult?.seizure_count ?? 0}</div>
                         <div className="text-[12px] text-on-surface-variant/80 mt-1">In this recording</div>
                        </div>
                     </div>
@@ -882,7 +1241,7 @@ export default function DashboardClient() {
                       </div>
                       
                       <div className="mt-4 flex flex-col gap-1 w-full">
-                        <div className="text-[32px] font-bold text-emerald-600 dark:text-emerald-500 font-mono tracking-tight leading-none">92.3%</div>
+                        <div className="text-[32px] font-bold text-emerald-600 dark:text-emerald-500 font-mono tracking-tight leading-none">{(analysisResult?.max_confidence ?? 0).toFixed(1)}%</div>
                         <div className="text-[12px] text-on-surface-variant/80 mt-1">Peak detection score</div>
                       </div>
                     </div>
@@ -898,8 +1257,8 @@ export default function DashboardClient() {
                       </div>
                       
                       <div className="mt-4 flex flex-col gap-1 w-full">
-                        <div className="text-[32px] font-bold text-blue-600 dark:text-blue-500 font-mono tracking-tight leading-none">8,100</div>
-                        <div className="text-[12px] text-on-surface-variant/80 mt-1">4s windows | 50% overlap</div>
+                        <div className="text-[32px] font-bold text-blue-600 dark:text-blue-500 font-mono tracking-tight leading-none">{(analysisResult?.total_windows ?? 0).toLocaleString()}</div>
+                        <div className="text-[12px] text-on-surface-variant/80 mt-1">4s windows | 75% overlap</div>
                       </div>
                     </div>
                   </div>
@@ -909,26 +1268,32 @@ export default function DashboardClient() {
                 <div className="bg-surface-container-low border border-outline-variant/20 rounded-2xl p-6 shadow-xl space-y-4 mb-8">
                   <div className="flex justify-between items-center">
                     <h3 className="font-headline font-bold text-lg text-primary">EEG Timeline</h3>
-                    <span className="text-xs font-mono text-outline bg-surface-container-highest px-3 py-1 rounded-full border border-outline-variant/30">4.5 hours recorded</span>
+                    <span className="text-xs font-mono text-outline bg-surface-container-highest px-3 py-1 rounded-full border border-outline-variant/30">{totalDurationSec > 0 ? `${(totalDurationSec / 3600).toFixed(1)} hours recorded` : "No recording loaded"}</span>
                   </div>
                   
                   <div className="relative w-full h-8 mt-4 pt-2 group cursor-crosshair">
                     {/* Background Bar */}
                     <div className="w-full h-4 bg-surface-container-highest rounded-full shadow-inner overflow-hidden absolute top-2"></div>
                     
-                    {/* Seizure Event 1 at ~35% */}
-                    <div className="absolute top-2 h-4 bg-amber-500 w-[2%] left-[35%] rounded-md shadow-[0_0_10px_rgba(245,158,11,0.5)] z-10 transition-transform hover:scale-y-150 transform origin-center" title="Onset: 01:24:06&#10;Duration: 47s"></div>
-                    {/* Seizure Event 2 at ~71% */}
-                    <div className="absolute top-2 h-4 bg-amber-500 w-[1.5%] left-[71%] rounded-md shadow-[0_0_10px_rgba(245,158,11,0.5)] z-10 transition-transform hover:scale-y-150 transform origin-center" title="Onset: 03:12:44&#10;Duration: 31s"></div>
+                    {seizureEvents.map((event, idx) => {
+                      const leftPct = totalDurationSec > 0 ? (event.start_sec / totalDurationSec) * 100 : 0;
+                      const widthPct = totalDurationSec > 0 ? ((event.end_sec - event.start_sec) / totalDurationSec) * 100 : 0;
+                      return (
+                        <div
+                          key={`timeline-${idx}`}
+                          className="absolute top-2 h-4 bg-amber-500 rounded-md shadow-[0_0_10px_rgba(245,158,11,0.5)] z-10 transition-transform hover:scale-y-150 transform origin-center"
+                          style={{ left: `${Math.max(0, Math.min(98, leftPct))}%`, width: `${Math.max(0.8, widthPct)}%` }}
+                          title={`Onset: ${formatClock(event.start_sec)}\nWindow: ${formatClock(event.start_sec)} - ${formatClock(event.end_sec)}\nDuration: ${formatDurationLabel(event.duration_sec)}`}
+                        ></div>
+                      );
+                    })}
                   </div>
                   
                   <div className="flex justify-between text-xs font-mono text-outline pt-2">
-                    <span>0:00</span>
-                    <span>1:00</span>
-                    <span>2:00</span>
-                    <span>3:00</span>
-                    <span>4:00</span>
-                    <span>4:30</span>
+                    {Array.from({ length: 6 }).map((_, i) => {
+                      const s = (totalDurationSec * i) / 5;
+                      return <span key={`tick-${i}`}>{formatClock(s).slice(0, 5)}</span>;
+                    })}
                   </div>
 
                   <div className="flex gap-4 text-xs font-semibold pt-2 text-on-surface-variant">
@@ -938,40 +1303,32 @@ export default function DashboardClient() {
                 </div>
 
                 {/* 2 Seizure Event Cards Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-                  <div className="bg-surface-container-low border border-outline-variant/20 border-l-[4px] border-l-amber-500 rounded-xl p-5 shadow-lg relative">
-                     <div className="flex justify-between items-start mb-5">
-                       <div className="bg-amber-500/20 text-amber-500 px-3 py-1 rounded-md text-xs font-bold uppercase tracking-wider">Event 1</div>
-                       <span className="text-emerald-500 text-[10px] font-bold uppercase tracking-widest border border-emerald-500/30 px-2 py-0.5 rounded leading-none flex items-center">Confirmed</span>
-                     </div>
-                     
-                     <div className="grid grid-cols-2 gap-y-4 gap-x-2 mb-5 font-mono text-sm">
-                        <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Onset Time</div><div className="text-on-surface font-semibold">01:24:06</div></div>
-                        <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Duration</div><div className="text-on-surface font-semibold">47 seconds</div></div>
-                        <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Confidence</div><div className="text-emerald-500 font-bold">92.3%</div></div>
-                        <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Channels</div><div className="text-on-surface text-xs bg-surface-container px-2 py-1 rounded inline-block">T3-T5, F7-F3</div></div>
-                     </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                    {seizureEvents.length > 0 ? seizureEvents.map((event, index) => {
+                      const conf = Number(event.confidence || 0);
+                      return (
+                        <div key={`event-${index}`} className="bg-surface-container-low border border-outline-variant/20 border-l-[4px] border-l-amber-500 rounded-xl p-5 shadow-lg relative">
+                           <div className="flex justify-between items-start mb-5">
+                             <div className="bg-amber-500/20 text-amber-500 px-3 py-1 rounded-md text-xs font-bold uppercase tracking-wider">Event {index + 1}</div>
+                             <span className={`text-[10px] font-bold uppercase tracking-widest border px-2 py-0.5 rounded leading-none flex items-center ${index === 0 ? "text-emerald-500 border-emerald-500/30" : "text-amber-500 border-amber-500/30"}`}>{index === 0 ? "Highest Confidence" : "Review"}</span>
+                           </div>
 
-                     <div className="w-full bg-surface-container h-1 rounded flex mb-6"><div className="w-[92.3%] bg-emerald-500 rounded shadow-[0_0_10px_rgba(16,185,129,0.5)]"></div></div>
-                     <button onClick={() => setSelectedEventPopup(1)} className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(91,140,255,0.2)] hover:border-primary/50">View Details</button>
-                  </div>
+                           <div className="grid grid-cols-2 gap-y-4 gap-x-2 mb-5 font-mono text-sm">
+                              <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Onset Time</div><div className="text-on-surface font-semibold">{formatClock(event.start_sec)}</div></div>
+                              <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Duration</div><div className="text-on-surface font-semibold">{formatDurationLabel(event.duration_sec)}</div></div>
+                              <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Confidence</div><div className="text-emerald-500 font-bold">{conf.toFixed(1)}%</div></div>
+                              <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Seizure Window</div><div className="text-on-surface text-xs bg-surface-container px-2 py-1 rounded inline-block">{formatClock(event.start_sec)} - {formatClock(event.end_sec)}</div></div>
+                           </div>
 
-                  <div className="bg-surface-container-low border border-outline-variant/20 border-l-[4px] border-l-amber-500 rounded-xl p-5 shadow-lg relative">
-                     <div className="flex justify-between items-start mb-5">
-                       <div className="bg-amber-500/20 text-amber-500 px-3 py-1 rounded-md text-xs font-bold uppercase tracking-wider">Event 2</div>
-                       <span className="text-amber-500 text-[10px] font-bold uppercase tracking-widest border border-amber-500/30 px-2 py-0.5 rounded leading-none flex items-center">Pending Review</span>
-                     </div>
-                     
-                     <div className="grid grid-cols-2 gap-y-4 gap-x-2 mb-5 font-mono text-sm">
-                        <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Onset Time</div><div className="text-on-surface font-semibold">03:12:44</div></div>
-                        <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Duration</div><div className="text-on-surface font-semibold">31 seconds</div></div>
-                        <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Confidence</div><div className="text-primary font-bold">78.6%</div></div>
-                        <div><div className="text-[10px] text-outline uppercase tracking-widest mb-1">Channels</div><div className="text-on-surface text-xs bg-surface-container px-2 py-1 rounded inline-block">C3-P3, T5-O1</div></div>
-                     </div>
-
-                     <div className="w-full bg-surface-container h-1 rounded flex mb-6"><div className="w-[78.6%] bg-primary rounded shadow-[0_0_10px_rgba(91,140,255,0.5)]"></div></div>
-                     <button onClick={() => setSelectedEventPopup(2)} className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(91,140,255,0.2)] hover:border-primary/50">View Details</button>
-                  </div>
+                           <div className="w-full bg-surface-container h-1 rounded flex mb-6"><div className="bg-emerald-500 rounded shadow-[0_0_10px_rgba(16,185,129,0.5)]" style={{ width: `${Math.max(2, Math.min(100, conf))}%` }}></div></div>
+                           <button onClick={() => setSelectedEventPopup(index + 1)} className="w-full py-2 bg-surface-container-high hover:bg-surface-variant text-primary text-sm font-bold rounded-lg border border-primary/20 transition-all duration-300 hover:shadow-[0_0_15px_rgba(91,140,255,0.2)] hover:border-primary/50">View Details</button>
+                        </div>
+                      );
+                    }) : (
+                      <div className="md:col-span-2 bg-surface-container-low border border-outline-variant/20 rounded-xl p-6 text-center text-on-surface-variant">
+                        No seizure windows were detected for this recording.
+                      </div>
+                    )}
                 </div>
 
                 {/* Chart.js Confidence Card */}
@@ -979,21 +1336,30 @@ export default function DashboardClient() {
                   <div className="flex justify-between items-end mb-6">
                      <div>
                        <h3 className="font-headline font-bold text-lg text-primary">Seizure Probability Over Time</h3>
-                       <p className="text-xs text-outline font-mono mt-1">200 windows analysed | 4.5 hours | Model: CNN-Tx V2</p>
+                       <p className="text-xs text-outline font-mono mt-1">{(analysisResult?.total_windows ?? 0).toLocaleString()} windows analysed | {(totalDurationSec / 3600).toFixed(1)} hours | Model: CNN-Tx V2</p>
                      </div>
                      <div className="flex gap-2 text-[10px] uppercase font-bold tracking-widest">
-                       <span className="bg-amber-500/20 text-amber-500 px-2 py-1 rounded border border-amber-500/20">Peak: 92.3%</span>
-                       <span className="bg-surface-container-highest text-outline px-2 py-1 rounded border border-outline-variant/30">Threshold: 50%</span>
-                       <span className="bg-primary/20 text-primary px-2 py-1 rounded border border-primary/20">Events: 2</span>
+                       <span className="bg-amber-500/20 text-amber-500 px-2 py-1 rounded border border-amber-500/20">Peak: {(analysisResult?.max_confidence ?? 0).toFixed(1)}%</span>
+                       <span className="bg-surface-container-highest text-outline px-2 py-1 rounded border border-outline-variant/30">Threshold: {(analysisResult?.threshold_percent ?? 50).toFixed(0)}%</span>
+                       <span className="bg-primary/20 text-primary px-2 py-1 rounded border border-primary/20">Events: {analysisResult?.seizure_count ?? 0}</span>
                      </div>
                   </div>
 
-                  <div className="w-full relative h-[220px]">
+                  <div className="w-full relative h-[260px] overflow-hidden rounded-xl bg-surface-container p-2">
                      {/* Custom dashed line for generic Chart.js overlay */}
-                     <div className="absolute top-[50%] left-0 w-full border-t border-dashed border-amber-500/40 z-0 pointer-events-none"></div>
-                     <span className="absolute top-[50%] left-1 -translate-y-[120%] text-[10px] font-mono text-amber-500/60 z-0 pointer-events-none">Detection Threshold</span>
-                     <div className="absolute h-full w-[5%] left-[34%] bg-amber-500/10 pointer-events-none -z-0"></div>
-                     <div className="absolute h-full w-[4%] left-[70%] bg-amber-500/10 pointer-events-none -z-0"></div>
+                     <div className="absolute left-0 w-full border-t border-dashed border-amber-500/40 z-0 pointer-events-none" style={{ top: `${100 - (analysisResult?.threshold_percent ?? 50)}%` }}></div>
+                     <span className="absolute left-1 -translate-y-[120%] text-[10px] font-mono text-amber-500/60 z-0 pointer-events-none" style={{ top: `${100 - (analysisResult?.threshold_percent ?? 50)}%` }}>Detection Threshold</span>
+                     {seizureEvents.map((event, idx) => {
+                       const leftPct = totalDurationSec > 0 ? (event.start_sec / totalDurationSec) * 100 : 0;
+                       const widthPct = totalDurationSec > 0 ? ((event.end_sec - event.start_sec) / totalDurationSec) * 100 : 0;
+                       return (
+                         <div
+                           key={`chart-band-${idx}`}
+                           className="absolute h-full bg-amber-500/10 pointer-events-none z-0"
+                           style={{ left: `${Math.max(0, Math.min(99, leftPct))}%`, width: `${Math.max(1, widthPct)}%` }}
+                         ></div>
+                       );
+                     })}
                      
                      <div className="w-full h-full relative z-10"><Line data={chartData} options={chartOptions} /></div>
                   </div>
@@ -1006,78 +1372,80 @@ export default function DashboardClient() {
                   <div className="bg-surface-container-low border border-outline-variant/20 rounded-2xl p-6 shadow-xl flex flex-col">
                      <div>
                        <h3 className="font-headline font-bold text-lg text-primary">Brain Topography</h3>
-                       <p className="text-xs text-outline mt-1 font-body">Channel importance for detected seizure (Event 1)</p>
+                       <p className="text-xs text-outline mt-1 font-body">Generated from highest-probability seizure window and channel saliency</p>
                      </div>
-                     
-                     <div className="flex-1 min-h-[200px] flex items-center justify-center relative my-4">
-                       {/* Mock 10-20 Head SVG */}
-                       <svg viewBox="0 0 100 100" className="w-[180px] h-[180px] opacity-90 relative top-2">
-                          <circle cx="50" cy="50" r="45" fill="none" stroke="#434759" strokeWidth="2" />
-                          <path d="M 50 2 L 45 5 L 55 5 Z" fill="#434759" /> {/* Nose */}
-                          <path d="M 2 40 C -2 45, -2 55, 2 60" fill="none" stroke="#434759" strokeWidth="2" /> {/* Left Ear */}
-                          <path d="M 98 40 C 102 45, 102 55, 98 60" fill="none" stroke="#434759" strokeWidth="2" /> {/* Right Ear */}
-                          
-                          {/* Dots */}
-                          <circle cx="20" cy="50" r="3.5" fill="#f59e0b" className="animate-pulse" /> {/* T3 - High */}
-                          <circle cx="28" cy="70" r="3.5" fill="#f59e0b" className="animate-pulse" /> {/* T5 - High */}
-                          <circle cx="28" cy="30" r="3.5" fill="#5b8cff" /> {/* F7 - Medium */}
-                          <circle cx="35" cy="50" r="3" fill="#5b8cff" /> {/* C3 - Medium */}
-                          <circle cx="35" cy="70" r="3" fill="#5b8cff" /> {/* P3 - Medium */}
-                          <circle cx="35" cy="30" r="3" fill="#5b8cff" /> {/* F3 - Medium */}
-                          
-                          <circle cx="50" cy="20" r="2.5" fill="#1e253b" /> {/* Fz - Low */}
-                          <circle cx="50" cy="40" r="2.5" fill="#1e253b" /> {/* Cz - Low */}
-                          <circle cx="50" cy="60" r="2.5" fill="#1e253b" /> {/* Pz - Low */}
-                          <circle cx="50" cy="80" r="2.5" fill="#1e253b" /> {/* Oz - Low */}
+                     <div className="flex-1 min-h-[200px] flex flex-col gap-4 justify-center my-4">
+                        {analysisResult?.brain_topography ? (
+                          <img
+                            src={`data:image/png;base64,${analysisResult.brain_topography}`}
+                            alt="Brain topography"
+                            className="w-full rounded-xl border border-outline-variant/30"
+                          />
+                        ) : (
+                          <div className="text-sm text-on-surface-variant text-center py-8 border border-outline-variant/20 rounded-xl">
+                            Brain topography will appear after analysis completes.
+                          </div>
+                        )}
 
-                          <circle cx="80" cy="50" r="2.5" fill="#1e253b" /> {/* T4 */}
-                          <circle cx="72" cy="70" r="2.5" fill="#1e253b" /> {/* T6 */}
-                          <circle cx="72" cy="30" r="2.5" fill="#1e253b" /> {/* F8 */}
-                          <circle cx="65" cy="50" r="2.5" fill="#1e253b" /> {/* C4 */}
-                          <circle cx="65" cy="70" r="2.5" fill="#1e253b" /> {/* P4 */}
-                          <circle cx="65" cy="30" r="2.5" fill="#1e253b" /> {/* F4 */}
-                       </svg>
-                     </div>
-                     
-                     <div className="flex justify-center gap-6 text-[10px] font-bold uppercase tracking-wider text-outline mb-2">
-                       <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-surface-container-highest"></span> Low</div>
-                       <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-primary"></span> Medium</div>
-                       <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span> High</div>
+                        <div className="grid grid-cols-1 gap-2">
+                          {(analysisResult?.top_channels ?? []).slice(0, 3).map((ch, idx) => (
+                            <div key={`top-ch-${idx}`} className="flex items-center justify-between text-sm bg-surface-container-high/60 border border-outline-variant/20 rounded-lg px-3 py-2">
+                              <span className="font-mono text-on-surface font-semibold">#{idx + 1} {ch.name}</span>
+                              <span className="font-mono text-amber-500 font-bold">{Number(ch.importance_percent).toFixed(1)}%</span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="text-xs text-on-surface-variant border border-outline-variant/20 rounded-lg p-3 bg-surface-container-high/40">
+                          <div className="font-mono text-on-surface">Primary focus channel: <span className="text-primary font-bold">{analysisResult?.topography_primary_channel ?? "N/A"}</span></div>
+                          {analysisResult?.heatmap_window ? (
+                            <div className="font-mono mt-1">Source window: {analysisResult.heatmap_window.start_sec.toFixed(1)}s - {analysisResult.heatmap_window.end_sec.toFixed(1)}s | Confidence: {analysisResult.heatmap_window.confidence_percent.toFixed(1)}%</div>
+                          ) : null}
+                        </div>
                      </div>
                   </div>
 
-                  {/* Temporal Attention Heatmap */}
+                  {/* Temporal Attention */}
                   <div className="bg-surface-container-low border border-outline-variant/20 rounded-2xl p-6 shadow-xl flex flex-col">
                      <div>
                        <h3 className="font-headline font-bold text-lg text-primary">Temporal Attention</h3>
-                       <p className="text-xs text-outline mt-1 font-body">Where the model focused during seizure window</p>
+                      <p className="text-xs text-outline mt-1 font-body">4-second seizure window focus (highest-focus second is red)</p>
                      </div>
 
                      <div className="flex-1 flex flex-col justify-center items-center mt-6">
+                        <div className="w-full max-w-[400px] grid grid-cols-4 gap-2 mb-2 relative h-[140px] items-end">
+                        {(analysisResult?.temporal_attention ?? Array.from({ length: 4 }, () => 0)).slice(0, 4).map((weight, i, arr) => {
+                          const w = Math.max(0, Math.min(1, Number(weight)));
+                          const maxW = Math.max(...arr.map((v) => Number(v)));
+                          const isPeak = w === maxW;
+                          const h = `${Math.max(12, w * 100)}%`;
+                          return (
+                            <div key={i} className="flex flex-col items-center justify-end h-full">
+                              <div className={`w-full rounded-t-md border transition-all duration-300 ${isPeak ? "bg-red-500 border-red-400" : "bg-primary/70 border-primary/60"}`} style={{ height: h }} title={`Second ${i}-${i + 1}s: ${(w * 100).toFixed(1)}% attention`}></div>
+                            </div>
+                          );
+                        })}
+                        </div>
                         
-                        <div className="w-full max-w-[400px] flex items-end gap-1 mb-2 relative h-[80px]">
-                           <div className="absolute left-[65%] top-[-20px] bottom-0 w-px bg-amber-500/50 border-dashed pointer-events-none"></div>
-                           <div className="absolute left-[65%] top-[-35px] -translate-x-1/2 text-[10px] font-bold text-amber-500 uppercase tracking-wider bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/30">Peak</div>
-                           
-                           {/* Generate 40 narrow bars for heatmap */}
-                           {Array.from({ length: 40 }).map((_, i) => {
-                              let weight = 0;
-                              if (Math.abs(i - 26) < 4) weight = 1 - (Math.abs(i - 26) * 0.2);
-                              else if (Math.abs(i - 12) < 3) weight = 0.6 - (Math.abs(i - 12) * 0.15);
-                              else weight = Math.random() * 0.2;
-                              
-                              const h = Math.max(10, weight * 100) + "%";
-                              const bg = weight > 0.8 ? "bg-amber-500" : weight > 0.4 ? "bg-primary" : "bg-surface-container-high";
-                              const opa = Math.max(0.3, weight);
+                        <div className="w-full max-w-[400px] grid grid-cols-4 gap-2 text-[10px] font-mono text-outline border-t border-outline-variant/30 pt-2 mb-4 text-center">
+                           <span>0-1s</span><span>1-2s</span><span>2-3s</span><span>3-4s</span>
+                        </div>
+                        <div className="text-xs text-on-surface-variant italic">Peak attention around {(analysisResult?.temporal_peak_sec ?? 0).toFixed(2)}s in a 4s window.</div>
 
-                              return <div key={i} className={`flex-1 ${bg} rounded-t-sm transition-all duration-300 hover:opacity-100`} style={{ height: h, opacity: opa }} title={`Attention weight: ${(weight * 100).toFixed(1)}%`}></div>
-                           })}
+                        <div className="w-full mt-4">
+                          <div className="text-xs text-outline mb-2 font-mono uppercase tracking-wider">Raw Attention Image</div>
+                          {analysisResult?.heatmap ? (
+                            <img
+                              src={`data:image/png;base64,${analysisResult.heatmap}`}
+                              alt="Raw temporal attention image"
+                              className="w-full rounded-lg border border-outline-variant/30"
+                            />
+                          ) : (
+                            <div className="text-sm text-on-surface-variant text-center py-6 border border-outline-variant/20 rounded-lg">
+                              Raw attention image is available when seizure heatmap is generated.
+                            </div>
+                          )}
                         </div>
-                        
-                        <div className="w-full max-w-[400px] flex justify-between text-[10px] font-mono text-outline border-t border-outline-variant/30 pt-2 mb-4">
-                           <span>0s</span><span>1s</span><span>2s</span><span>3s</span><span>4s</span>
-                        </div>
-                        <div className="text-xs text-on-surface-variant italic">Peak attention clearly isolated at 2.8s mark in 4s window.</div>
                      </div>
                   </div>
 
@@ -1203,6 +1571,8 @@ export default function DashboardClient() {
                 index === self.findIndex((t) => t.file === rec.file)
               );
               const totalRecordings = patientRecordings.length;
+              const totalSeizureEvents = patientRecordings.reduce((sum, rec) => sum + Number(rec.result?.seizure_count ?? 0), 0);
+              const mostRecentAnalysis = patientRecordings[0]?.analyzedAt ? new Date(patientRecordings[0].analyzedAt).toLocaleString() : "N/A";
               
               return (
               <div className="bg-surface-container-low border border-outline-variant/20 rounded-2xl overflow-hidden shadow-2xl relative animate-in fade-in slide-in-from-right-4 duration-300">
@@ -1235,13 +1605,13 @@ export default function DashboardClient() {
                     </div>
                     <div className="bg-surface-container-lowest border border-outline-variant/10 p-5 rounded-xl shadow-lg border-l-[3px] border-l-primary">
                       <h4 className="text-[10px] font-bold text-outline uppercase tracking-widest mb-1 flex items-center gap-1.5"><span className="material-symbols-outlined text-[16px]">history</span> Last Interaction</h4>
-                      <p className="text-sm font-medium text-on-surface mt-2">Review discussion with Dr. {doctorLastName}</p>
-                      <p className="text-xs text-primary font-mono mt-1.5">Last Week</p>
+                      <p className="text-sm font-medium text-on-surface mt-2">Latest EEG analysis with Dr. {doctorLastName}</p>
+                      <p className="text-xs text-primary font-mono mt-1.5">{mostRecentAnalysis}</p>
                     </div>
                     <div className="bg-surface-container-lowest border border-outline-variant/10 p-5 rounded-xl shadow-lg border-l-[3px] border-l-amber-500">
                       <h4 className="text-[10px] font-bold text-outline uppercase tracking-widest mb-1 flex items-center gap-1.5"><span className="material-symbols-outlined text-[16px]">psychology</span> Primary Condition</h4>
-                      <p className="text-sm font-medium text-on-surface mt-2">Temporal Lobe Epilepsy (Suspected)</p>
-                      <p className="text-xs text-amber-500 mt-1.5">Monitoring Active</p>
+                      <p className="text-sm font-medium text-on-surface mt-2">Seizure events detected: {totalSeizureEvents}</p>
+                      <p className="text-xs text-amber-500 mt-1.5">AI analytics tracking active</p>
                     </div>
                   </div>
 
@@ -1261,6 +1631,9 @@ export default function DashboardClient() {
                               <div>
                                 <h4 className="font-headline font-bold text-on-surface text-base">{rec.file}</h4>
                                 <p className="text-xs text-on-surface-variant mt-0.5 font-mono">Date Analysed: {rec.date} | Duration: {rec.duration}</p>
+                                {rec.result?.summary ? (
+                                  <p className="text-xs text-on-surface-variant mt-1 max-w-2xl">{rec.result.summary}</p>
+                                ) : null}
                               </div>
                             </div>
                             <span className="bg-amber-500/10 text-amber-500 border border-amber-500/40 px-3 py-1 rounded-lg uppercase text-[10px] font-bold tracking-widest flex items-center gap-1.5">
@@ -1271,11 +1644,11 @@ export default function DashboardClient() {
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-surface-container/50 border border-outline-variant/10 rounded-lg p-5">
                              <div>
                                <p className="text-[10px] text-outline uppercase tracking-widest mb-1.5">Key Finding</p>
-                               <p className="text-sm text-on-surface font-semibold flex items-center gap-1">2 Seizure Events</p>
+                               <p className="text-sm text-on-surface font-semibold flex items-center gap-1">{Number(rec.result?.seizure_count ?? 0)} Seizure Events</p>
                              </div>
                              <div>
                                <p className="text-[10px] text-outline uppercase tracking-widest mb-1.5">AI Confidence Score</p>
-                               <p className="text-sm text-emerald-500 font-extrabold font-mono tracking-tight">92.3%</p>
+                               <p className="text-sm text-emerald-500 font-extrabold font-mono tracking-tight">{Number(rec.result?.max_confidence ?? 0).toFixed(1)}%</p>
                              </div>
                              <div>
                                <p className="text-[10px] text-outline uppercase tracking-widest mb-1.5">Processing Status</p>
@@ -1287,7 +1660,14 @@ export default function DashboardClient() {
                                  onClick={() => {
                                    if (analyticsSelectedPatientName) setSelectedPatient(analyticsSelectedPatientName);
                                    setSelectedFile(new File([], rec.file));
-                                   setIsAnalysed(true);
+                                   if (rec.result) {
+                                     setAnalysisResult(rec.result);
+                                     setIsAnalysed(true);
+                                   } else {
+                                     setAnalysisResult(null);
+                                     setIsAnalysed(false);
+                                     setUploadError("Stored output not available for this older recording. Please re-run analysis.");
+                                   }
                                    setActiveTab("dashboard");
                                  }}
                                  className="text-[11px] text-primary font-bold uppercase tracking-wider underline cursor-pointer hover:text-primary-dim transition-colors"
